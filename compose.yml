@@ -2,10 +2,10 @@ services:
 
   llama-build:
     # docker compose --profile build build llama-build
-    # Upstream ggml-org/llama.cpp at a pinned release tag (b12785 = commit
-    # 55d4828, 2026-11-26, shortly after v1.1.0; previous pin b10622, 2026-08-25,
-    # kept as image llama-cpp:b10622 for rollback). Bump LLAMA_REF + the tag
-    # below deliberately and re-bench after.
+    # Upstream ggml-org/llama.cpp at a pinned release tag (b12969 = the first
+    # release with the Qwen4 support merged upstream, 2026-12-03; previous pin
+    # b12785, 2026-11-26, kept as image llama-cpp:b12785 for rollback). Bump
+    # LLAMA_REF + the tag below deliberately and re-bench after.
     profiles: ["build"]
     build:
       context: ./llama-cpp
@@ -13,9 +13,9 @@ services:
       args:
         BUILD_JOBS: "20"
         LLAMA_REPO: "https://github.com/ggml-org/llama.cpp.git"
-        LLAMA_REF: "b12785"
+        LLAMA_REF: "b12969"
       tags:
-        - "llama-cpp:b12785"
+        - "llama-cpp:b12969"
     image: llama-cpp:latest
 
   llama-cpp:
