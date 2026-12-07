@@ -16,6 +16,7 @@
 #                                               # mmproj and an image request works
 #   ./tools/bench.sh mtp <models...>            # n_max/p_min tuning (requires mtpcheck first)
 #   ./tools/bench.sh bench <models...>          # full benchmark JSON record
+#   ./tools/bench.sh moecache <heads...>        # moe-cache-mib sweep for tuned CPU-placed entries; also step 5 of the full suite (BENCH_MOECACHE=0 skips)
 #   ./tools/bench.sh mtpab <heads...>           # MTP on/off A/B on an already-tuned entry, then
 #                                               # bench and re-inherit the family
 #
@@ -675,6 +676,7 @@ maybe_inherit() {
   fi
   if has_json "$PARENT"; then
     inherit_json "$PARENT" "$MODEL"
+    inherit_remeasure "$PARENT" "$MODEL"
     return 0   # handled — skip
   fi
 
@@ -2515,7 +2517,7 @@ open(os.environ['MTP_STAT'],'w').write(json.dumps({'status':'not_mtp','reason':'
 decode_sample() {
   local LABEL=${1:-decode}
   local CTX=$(read_ctx)
-  local MAX_TOK=$(python3 -c "print(max(256, min(4000, $CTX - 256)))")
+  local MAX_TOK=$(python3 -c "print(max(256, min(${DECODE_SAMPLE_MAX:-4000}, $CTX - 256)))")
   # progress to stderr (stdout is reserved for the pipe-delimited result)
   plog() { echo "$1" | tee -a "$LOG_FILE" >&2; }
 
@@ -4283,6 +4285,383 @@ print(b if b in ('GPU', 'CPU') else '')
   mtp_ab_decide
 }
 
+# ── cmd_moecache: tune `moe-cache-mib` (VRAM cache for the experts kept in RAM) ──
+# Stage for an already-tuned CPU-placed entry (also step 5 of the full suite). Sweep: the cache
+# size upward (0 = off, then START, START+STEP, ...), 2 decode samples per size, stopping at a failure,
+# a cliff (below the off baseline) or two consecutive non-improvements. Refine: off and the best
+# sizes re-measured in interleaved rounds (run-to-run spread is ~5%, so 2 samples cannot rank
+# neighbours). Decision on all samples: a size must beat off by more than MOECACHE_TIE and by more
+# than 2 standard errors; sizes tied with the best go to the smaller one. Then validate the pick with saturation + long-decode; a failed
+# pick steps down to the next candidate, else the cache stays off. `moe-cache-cpu-share`
+# is not tuned: a manual sweep (0 to 1, at one cache size, one model) showed no gain over its default.
+MOECACHE_TIE=0.02        # moecache: a size is kept only if its mean beats off by more than this fraction
+MOECACHE_START=1024      # first cache size tried (MiB); unmeasured starting point
+MOECACHE_STEP=512        # step between sizes (MiB)
+MOECACHE_MAX=6144        # never try above this (MiB)
+MOECACHE_SAMPLES=2       # decode samples per size
+MOECACHE_FINALISTS=2     # sizes re-measured in the refine rounds (the best two of the sweep)
+MOECACHE_ROUNDS=2        # refine rounds: every finalist once per round, interleaved to cancel drift
+MOECACHE_CLEAR=0.05      # refine is skipped when the best size beats the runner-up by more than this
+MOECACHE_OFF_MARGIN=0.10 # off is re-measured in the refine only when the best size beats it by less than this
+MOECACHE_TOKENS=600      # decode length per sample (decode_sample's minimum valid is MIN_DECODE_TOKENS)
+BENCH_MOECACHE=${BENCH_MOECACHE:-1}   # 0 = the full suite skips the moe-cache stage
+# Copy a head's moe-cache-mib (or its absence) to its siblings. $2 = the family's members,
+# captured BEFORE cmd_moecache ran: moe-cache-mib is not in FAMILY_FREE, so once the head's
+# value differs from a sibling's, family_members no longer lists that sibling.
+moecache_sync_family() {
+  local HEAD=$1 MEMBERS=$2 SAVE=$MODEL VAL SIB
+  MODEL=$HEAD; VAL=$(read_ini_val moe-cache-mib)
+  while read -r SIB; do
+    [ -z "$SIB" ] || [ "$SIB" = "$HEAD" ] && continue
+    MODEL=$SIB
+    if [ -n "$VAL" ]; then set_key moe-cache-mib "$VAL" >/dev/null; else del_key moe-cache-mib >/dev/null; fi
+    log "  $SIB: moe-cache-mib ${VAL:-unset} (copied from $HEAD)"
+  done <<< "$MEMBERS"
+  MODEL=$SAVE
+}
+moecache_tsv() { echo "/tmp/moecache_${MODEL}.tsv"; }
+
+# Mean decode t/s of one size from the TSV (size|tps|oom|placement); '' if no valid sample.
+moecache_mean() {
+  MC_TSV="$(moecache_tsv)" MC_SIZE=$1 python3 -c '
+import os
+v = []
+for l in open(os.environ["MC_TSV"]):
+    p = l.rstrip("\n").split("|")
+    if len(p) >= 3 and p[0] == os.environ["MC_SIZE"] and float(p[1] or 0) > 0 and int(p[2] or 0) == 0:
+        v.append(float(p[1]))
+print(round(sum(v) / len(v), 2) if v else "")
+'
+}
+
+# Decide from the TSV. Prints "pick|base|pick_mean|candidates" (candidates: sizes that beat off,
+# the pick first, then by mean descending; pick 0 = stay off). A size beats off only if its mean
+# is above off by more than MOECACHE_TIE AND by more than 2 standard errors of the difference;
+# sizes tied with the best (gap below max(MOECACHE_TIE, 2 standard errors)) go to the smallest.
+moecache_decide() {
+  MC_TSV="$(moecache_tsv)" MC_TIE=$MOECACHE_TIE python3 -c '
+import os, math
+tie = float(os.environ["MC_TIE"]); by = {}
+for l in open(os.environ["MC_TSV"]):
+    p = l.rstrip("\n").split("|")
+    if len(p) >= 3 and float(p[1] or 0) > 0 and int(p[2] or 0) == 0:
+        by.setdefault(int(p[0]), []).append(float(p[1]))
+def st(v):
+    m = sum(v) / len(v)
+    se = math.sqrt(sum((x - m) ** 2 for x in v) / (len(v) - 1) / len(v)) if len(v) > 1 else 0.0
+    return m, se
+S = {k: st(v) for k, v in by.items()}
+if 0 not in S:
+    print("0||"); raise SystemExit
+b, bse = S[0]
+cand = sorted((k for k, (m, se) in S.items() if k > 0 and m > b * (1 + tie) and m - b > 2 * math.hypot(se, bse)),
+              key=lambda k: -S[k][0])
+if not cand:
+    print("0|%.2f|%.2f|" % (b, b)); raise SystemExit
+tm, tse = S[cand[0]]
+pick = min(k for k in cand if tm - S[k][0] < max(tie * tm, 2 * math.hypot(tse, S[k][1])))
+order = [pick] + [k for k in cand if k != pick]
+print("%d|%.2f|%.2f|%s" % (pick, b, S[pick][0], ",".join(map(str, order))))
+'
+}
+
+# Sizes for the refine rounds, "" when no refine is needed: no size beats off by more than
+# MOECACHE_TIE, or the best size is clearly ahead of the runner-up (MOECACHE_CLEAR) and of off
+# (MOECACHE_OFF_MARGIN) - the sweep's samples decide then. Otherwise the best MOECACHE_FINALISTS
+# sizes, with "0," in front only when the best beats off by less than MOECACHE_OFF_MARGIN.
+moecache_finalists() {
+  MC_TSV="$(moecache_tsv)" MC_TIE=$MOECACHE_TIE MC_K=$MOECACHE_FINALISTS MC_CLEAR=$MOECACHE_CLEAR \
+  MC_MARGIN=$MOECACHE_OFF_MARGIN python3 -c '
+import os
+e = os.environ; by = {}
+for l in open(e["MC_TSV"]):
+    p = l.rstrip("\n").split("|")
+    if len(p) >= 3 and float(p[1] or 0) > 0 and int(p[2] or 0) == 0:
+        by.setdefault(int(p[0]), []).append(float(p[1]))
+M = {k: sum(v) / len(v) for k, v in by.items()}
+if 0 not in M: raise SystemExit
+c = sorted((k for k in M if k > 0 and M[k] > M[0] * (1 + float(e["MC_TIE"]))), key=lambda k: -M[k])[:int(e["MC_K"])]
+if not c: raise SystemExit
+far = M[c[0]] > M[0] * (1 + float(e["MC_MARGIN"]))
+if far and (len(c) == 1 or M[c[0]] > M[c[1]] * (1 + float(e["MC_CLEAR"]))): raise SystemExit
+print(",".join(([] if far else ["0"]) + [str(k) for k in sorted(c)]))
+'
+}
+
+# One sample at size $1 ($2 = label): set the key (0 = unset), restart, decode, append to the TSV. rc 2 = STALL.
+moecache_take() {
+  local N=$1 R DR SPEED PLACEMENT OOM
+  if [ "$N" -eq 0 ]; then del_key moe-cache-mib >/dev/null; else set_key moe-cache-mib "$N" >/dev/null; fi
+  restart
+  R=$(DECODE_SAMPLE_MAX=$MOECACHE_TOKENS decode_sample "moecache $2") && DR=0 || DR=$?
+  [ "$DR" -eq 2 ] && return 2
+  IFS='|' read -r SPEED _ PLACEMENT _ _ OOM _ _ _ <<< "$R"
+  printf '%s|%s|%s|%s\n' "$N" "${SPEED:-0}" "${OOM:-0}" "${PLACEMENT:-}" >> "$(moecache_tsv)"
+  return 0
+}
+
+moecache_abort() {
+  if [ -n "${MOECACHE_SNAP:-}" ] && [ -f "$MOECACHE_SNAP" ]; then
+    log "  moe-cache tuning interrupted — restoring the entry"
+    restore_section "$MOECACHE_SNAP" >/dev/null 2>&1 || true
+    rm -f "$MOECACHE_SNAP"
+  fi
+  MOECACHE_SNAP=""
+}
+
+cmd_moecache() {
+  local REC="$MODELS_DIR/$MODEL.json" CTX PLC
+  [ -f "$REC" ] || { log "  ERROR: $MODEL has no record: tune it first (bench.sh all)"; exit 1; }
+  PLC=$(python3 -c "import json; d=json.load(open('$REC')); print(d.get('placement') or (d.get('discover') or {}).get('mode',''))")
+  if [ "$PLC" != "CPU" ]; then
+    log "  $MODEL: placement is '${PLC:-unknown}', not CPU: no experts in RAM to cache. Skipping."
+    return 0
+  fi
+  CTX=$(read_ctx)
+  SERVED_GRACE=$(served_grace "$CTX")
+  MOECACHE_SNAP=/tmp/moecache_${MODEL}.snap
+  read_section > "$MOECACHE_SNAP"
+  trap 'RC=$?; moecache_abort; exit $RC' EXIT
+  : > "$(moecache_tsv)"
+  log ""; log "=== MOE-CACHE SWEEP: $MODEL (decode $MOECACHE_TOKENS tokens x $MOECACHE_SAMPLES per size) ==="
+  local N R DR i BASE="" BEST="" DROPS=0 M IMPROVED=0
+  for N in 0 $(seq "$MOECACHE_START" "$MOECACHE_STEP" "$MOECACHE_MAX"); do
+    if [ "$N" -eq 0 ]; then del_key moe-cache-mib >/dev/null; else set_key moe-cache-mib "$N" >/dev/null; fi
+    restart
+    for i in $(seq 1 "$MOECACHE_SAMPLES"); do
+      R=$(DECODE_SAMPLE_MAX=$MOECACHE_TOKENS decode_sample "moecache $N #$i") && DR=0 || DR=$?
+      if [ "$DR" -eq 2 ]; then log "  STALL at moe-cache-mib=$N — aborting (entry restored)"; exit 1; fi
+      IFS='|' read -r SPEED _ PLACEMENT _ _ OOM _ _ _ <<< "$R"
+      printf '%s|%s|%s|%s\n' "$N" "${SPEED:-0}" "${OOM:-0}" "${PLACEMENT:-}" >> "$(moecache_tsv)"
+    done
+    M=$(moecache_mean "$N")
+    log "  moe-cache-mib=$N: ${M:-FAILED} t/s"
+    if [ "$N" -eq 0 ]; then
+      BASE=$M; BEST=$M
+      [ -n "$BASE" ] || { log "  no valid off baseline — aborting (entry restored)"; exit 1; }
+      continue
+    fi
+    [ -n "$M" ] || { log "  size $N failed (OOM or no valid sample): stopping the sweep"; break; }
+    # A size below off is a cliff only once an earlier size has beaten off (we are past the peak).
+    # Before that the curve has not started rising (small caches can be slower than off), so keep going.
+    if [ "$IMPROVED" -eq 1 ] && python3 -c "import sys; sys.exit(0 if $M < $BASE * (1 - $MOECACHE_TIE) else 1)"; then
+      log "  below the off baseline ($BASE) after an improvement: cliff, stopping the sweep"; break
+    fi
+    python3 -c "import sys; sys.exit(0 if $M > $BASE * (1 + $MOECACHE_TIE) else 1)" && IMPROVED=1
+    if python3 -c "import sys; sys.exit(0 if $M > $BEST else 1)"; then BEST=$M; DROPS=0; else DROPS=$((DROPS + 1)); fi
+    # two non-improvements stop the sweep once a size has beaten off; three if none has yet
+    if [ "$DROPS" -ge $((IMPROVED == 1 ? 2 : 3)) ]; then log "  $DROPS sizes without improvement: stopping the sweep"; break; fi
+  done
+
+  # Refine: a size chosen from 2 samples is within noise of its neighbours (run-to-run spread is ~5%),
+  # so re-measure off and the best sizes in interleaved rounds and decide on all samples pooled.
+  local FIN FN r
+  FIN=$(moecache_finalists)
+  [ -z "$FIN" ] && log "  refine skipped: the sweep already separates the best size"
+  if [ -n "$FIN" ]; then
+    log ""; log "=== REFINE: ${FIN}, $MOECACHE_ROUNDS interleaved rounds (0 = off) ==="
+    for r in $(seq 1 "$MOECACHE_ROUNDS"); do
+      for FN in ${FIN//,/ }; do
+        moecache_take "$FN" "refine $FN r$r" || { log "  STALL at moe-cache-mib=$FN — aborting (entry restored)"; exit 1; }
+      done
+    done
+    for FN in ${FIN//,/ }; do log "  moe-cache-mib=$FN: $(moecache_mean "$FN") t/s (all samples)"; done
+  fi
+
+  local DEC PICK PBASE PMEAN CANDS C VALID=0 S_RC LD_RC
+  DEC=$(moecache_decide); IFS='|' read -r PICK PBASE PMEAN CANDS <<< "$DEC"
+  if [ "${PICK:-0}" -eq 0 ]; then
+    log "  no size beat off by more than $(python3 -c "print(int($MOECACHE_TIE*100))")%: leaving moe-cache-mib unset"
+    restore_section "$MOECACHE_SNAP" >/dev/null; del_key moe-cache-mib >/dev/null   # off means unset, even if the entry had a value
+    restart   # reload with the final entry, not the last tested size
+    moecache_write "off" 0 "$PBASE" "$PBASE"
+    MOECACHE_SNAP=""; return 0
+  fi
+  log ""; log "=== VALIDATE the pick (saturation + long decode) ==="
+  for C in ${CANDS//,/ }; do
+    set_key moe-cache-mib "$C" >/dev/null; restart
+    S_RC=0; saturation_test "$CTX" || S_RC=$?
+    if [ "$S_RC" -eq 2 ]; then log "  STALL — aborting (entry restored)"; exit 1; fi
+    if [ "$S_RC" -ne 0 ]; then log "  $C: saturation FAILED, trying the next candidate"; continue; fi
+    LD_RC=0; long_decode_check || LD_RC=$?
+    if [ "$LD_RC" -eq 2 ]; then log "  STALL — aborting (entry restored)"; exit 1; fi
+    if [ "$LD_RC" -ne 0 ]; then log "  $C: long decode FAILED, trying the next candidate"; continue; fi
+    VALID=$C; break
+  done
+  if [ "$VALID" -eq 0 ]; then
+    log "  no candidate passed validation: leaving moe-cache-mib unset"
+    restore_section "$MOECACHE_SNAP" >/dev/null; del_key moe-cache-mib >/dev/null   # off means unset, even if the entry had a value
+    restart   # reload with the final entry, not the failed size
+    moecache_write "off (validation failed)" 0 "$PBASE" "$PBASE"
+    MOECACHE_SNAP=""; return 0
+  fi
+  set_key moe-cache-mib "$VALID" >/dev/null
+  M=$(moecache_mean "$VALID"); log "  PICK: moe-cache-mib=$VALID (off ${PBASE} -> ${M:-$PMEAN} t/s)"
+  moecache_write "on" "$VALID" "$PBASE" "${M:-$PMEAN}"
+  rm -f "$MOECACHE_SNAP"; MOECACHE_SNAP=""
+}
+
+# Record the result in the entry's JSON (moe_cache block); the ini line is the setting itself.
+moecache_write() {
+  MC_REC="$MODELS_DIR/$MODEL.json" MC_TSV="$(moecache_tsv)" MC_DECISION=$1 MC_PICK=$2 MC_BASE=$3 MC_MEAN=$4 \
+  MC_TIE=$MOECACHE_TIE MC_TOK=$MOECACHE_TOKENS python3 -c '
+import json, os, datetime
+d = json.load(open(os.environ["MC_REC"]))
+s = []
+for l in open(os.environ["MC_TSV"]):
+    p = l.rstrip("\n").split("|")
+    if len(p) >= 3: s.append({"mib": int(p[0]), "tps": float(p[1] or 0), "oom": int(p[2] or 0)})
+f = lambda x: float(x) if x not in ("", None) else None
+d["moe_cache"] = {"decision": os.environ["MC_DECISION"], "mib": int(os.environ["MC_PICK"]),
+    "off_tps": f(os.environ["MC_BASE"]), "pick_tps": f(os.environ["MC_MEAN"]), "tie": float(os.environ["MC_TIE"]),
+    "decode_tokens": int(os.environ["MC_TOK"]), "samples": s,
+    "written_at": datetime.datetime.now().isoformat()}
+json.dump(d, open(os.environ["MC_REC"], "w"), indent=2)
+json.dump(d["moe_cache"], open("/tmp/moecache_%s.block.json" % d["model"], "w"))
+'
+}
+# cmd_bench writes a fresh record: put the moe_cache block back after it.
+moecache_restore_block() {
+  MC_REC="$MODELS_DIR/$1.json" MC_BLK="/tmp/moecache_$1.block.json" python3 -c '
+import json, os
+if os.path.exists(os.environ["MC_BLK"]) and os.path.exists(os.environ["MC_REC"]):
+    d = json.load(open(os.environ["MC_REC"])); d["moe_cache"] = json.load(open(os.environ["MC_BLK"]))
+    json.dump(d, open(os.environ["MC_REC"], "w"), indent=2)
+'
+}
+
+# ── discover decode-ceiling clamp ──
+# The discover pick ranks batch sizes by prefill only, and the prefill curve is flat past a few
+# thousand, so the "best" batch can be a noise-level win (+1%) that costs decode: a larger batch needs
+# larger compute buffers, `-fit` budgets them, and a layer or experts move from the GPU to the CPU
+# (measured here: batch 7808 -> 8192 took one entry from 43.9 to 34.2 t/s at +0.2% prefill). For CPU- and
+# GPU-placed entries the pick is therefore constrained by a decode ceiling: decode is measured at a reference batch
+# (DECODE_REF_BATCH, small enough to be unconstrained by buffers); the pick must decode within
+# DECODE_CEIL_TOL of that. Otherwise the largest batch that does is found by bisection between the
+# reference (good by construction) and the pick, to DECODE_CEIL_GRAN. Smaller batches use less memory,
+# so no OOM check is needed below a PASSed pick; the confirm stage re-validates the final pick.
+DECODE_CLAMP=${DECODE_CLAMP:-1}   # 0 = no decode-ceiling clamp
+DECODE_REF_BATCH=2048     # decode-ceiling reference batch (unmeasured starting point)
+DECODE_CEIL_TOL=0.05      # a pick must decode >= ceiling x (1 - this); run-to-run spread is ~5%, a cliff is 20%+
+DECODE_CEIL_GRAN=128      # bisection granularity (batch tokens); points are multiples of 64
+DECODE_CEIL_SAMPLES=2     # decode samples per probed batch (one restart each)
+DECODE_CEIL_TOKENS=600    # decode length per sample (>= MIN_DECODE_TOKENS to count)
+DC_PROBES=""
+
+dc_ge() { python3 -c "import sys; sys.exit(0 if float('${1:-0}') >= float('${2:-0}') else 1)"; }
+
+# Mean decode t/s at batch $1 ($2 = label) into DCM_MEAN. rc 0 ok, 1 no valid sample, 2 STALL.
+discover_decode_mean() {
+  local B=$1 L=$2 i R DR SPEED OOM VALS=""
+  set_batch "$B" >/dev/null; restart
+  for i in $(seq 1 "$DECODE_CEIL_SAMPLES"); do
+    R=$(DECODE_SAMPLE_MAX=$DECODE_CEIL_TOKENS decode_sample "decode-ceiling $L b=$B #$i") && DR=0 || DR=$?
+    [ "$DR" -eq 2 ] && return 2
+    IFS='|' read -r SPEED _ _ _ _ OOM _ _ _ <<< "$R"
+    if [ "${OOM:-0}" = "0" ] && dc_ge "${SPEED:-0}" 0.01; then VALS="$VALS $SPEED"; fi
+  done
+  DCM_MEAN=$(python3 -c "v=[float(x) for x in '$VALS'.split()]; print(round(sum(v)/len(v),2) if v else '')")
+  DC_PROBES="$DC_PROBES $B:${DCM_MEAN:-none}"
+  log "    decode @ batch $B ($L): ${DCM_MEAN:-no valid sample} t/s"
+  [ -n "$DCM_MEAN" ]
+}
+
+# Clamp PICK / PICK_PF (the caller's locals) to the decode ceiling. See the block comment above.
+discover_decode_clamp() {
+  local REF=$DECODE_REF_BATCH CEIL THR lo hi mid RC ORIG=$PICK
+  DC_PROBES=""; rm -f "/tmp/discover_clamp_${MODEL}.json"
+  log ""; log "=== DECODE CEILING (pick=$PICK, reference batch $REF) ==="
+  if [ "$PICK" -le "$REF" ]; then log "  pick is not above the reference batch: nothing to clamp"; return 0; fi
+  discover_decode_mean "$REF" ceiling; RC=$?
+  if [ "$RC" -eq 2 ]; then log "  STALL measuring the decode ceiling — aborting"; exit 1; fi
+  if [ "$RC" -ne 0 ]; then log "  WARN: decode unmeasurable at batch $REF — pick kept without a decode check"; return 0; fi
+  CEIL=$DCM_MEAN
+  THR=$(python3 -c "print(round($CEIL * (1 - $DECODE_CEIL_TOL), 2))")
+  log "  decode ceiling ${CEIL} t/s; a pick must decode >= ${THR} t/s"
+  discover_decode_mean "$PICK" pick; RC=$?
+  if [ "$RC" -eq 2 ]; then log "  STALL — aborting"; exit 1; fi
+  if [ "$RC" -eq 0 ] && dc_ge "$DCM_MEAN" "$THR"; then
+    log "  pick $PICK holds the ceiling (${DCM_MEAN} t/s): kept"
+  else
+    log "  pick $PICK decodes ${DCM_MEAN:-nothing valid} t/s < ${THR}: finding the largest batch that holds the ceiling"
+    lo=$REF; hi=$PICK
+    while [ $((hi - lo)) -gt "$DECODE_CEIL_GRAN" ]; do
+      mid=$(( (lo + hi) / 2 / 64 * 64 ))
+      [ "$mid" -le "$lo" ] && break
+      discover_decode_mean "$mid" bisect; RC=$?
+      if [ "$RC" -eq 2 ]; then log "  STALL — aborting"; exit 1; fi
+      if [ "$RC" -eq 0 ] && dc_ge "$DCM_MEAN" "$THR"; then lo=$mid; else hi=$mid; fi
+    done
+    log "  decode clamp: pick $ORIG -> $lo (prefill at the new pick is not re-measured)"
+    PICK=$lo; PICK_PF=0
+  fi
+  MODEL_NAME=$MODEL DC_CEIL=$CEIL DC_THR=$THR DC_REF=$REF DC_ORIG=$ORIG DC_FINAL=$PICK DC_TOL=$DECODE_CEIL_TOL DC_PROBES_ENV="$DC_PROBES" \
+  python3 -c '
+import json, os
+e = os.environ
+probes = [{"batch": int(p.split(":")[0]), "decode": (None if p.split(":")[1] == "none" else float(p.split(":")[1]))} for p in e["DC_PROBES_ENV"].split()]
+json.dump({"reference_batch": int(e["DC_REF"]), "ceiling_tps": float(e["DC_CEIL"]), "tolerance": float(e["DC_TOL"]),
+           "threshold_tps": float(e["DC_THR"]), "pick_before": int(e["DC_ORIG"]), "pick_after": int(e["DC_FINAL"]),
+           "probes": probes}, open("/tmp/discover_clamp_%s.json" % os.environ["MODEL_NAME"], "w"), indent=2)
+' 2>/dev/null || true
+}
+
+# Step 5 for paths outside run_full_suite (reset_parent_full): moe-cache stage for a head after its bench.
+moecache_after_bench() {
+  local NAME=$1 MC_BEFORE MC_FAM
+  [ "$BENCH_MOECACHE" -eq 1 ] || return 0
+  [ "$NAME" = "$(family_of "$NAME")" ] || return 0
+  MODEL=$NAME
+  MC_BEFORE=$(read_ini_val moe-cache-mib); MC_FAM=$(family_members "$NAME")
+  log "  $(date +%H:%M:%S) starting moe-cache for $NAME"
+  if ( cmd_moecache ); then
+    if [ "$(read_ini_val moe-cache-mib)" != "$MC_BEFORE" ]; then
+      moecache_sync_family "$NAME" "$MC_FAM"
+      if ( cmd_bench ); then moecache_restore_block "$NAME"; log "  re-bench OK after moe-cache for $NAME"
+      else log "  re-bench FAILED after moe-cache for $NAME"; fi
+    fi
+  else
+    log "  $NAME: moe-cache tuning FAILED (entry restored)"
+  fi
+}
+
+# A child inherits its parent's tuning (batch, placement, MTP, moe cache) but not its decode speed: on a
+# model with experts in RAM, decode speed depends on the text generated (a reasoning entry measured
+# 16-20% above its non-reasoning parent at equal or smaller cache). When the child's `reasoning`
+# differs from the parent's, measure its own decode (one decode_sample, as the bench's Phase B: no
+# tuning, no prefill) and patch the copied record. INHERIT_REMEASURE=0 keeps the parent's number.
+INHERIT_REMEASURE=${INHERIT_REMEASURE:-1}
+inherit_remeasure() {
+  local PARENT=$1 CHILD=$2 SAVE=$MODEL PR CR R DR SPEED OOM TOKENS FINISH
+  [ "$INHERIT_REMEASURE" -eq 1 ] || return 0
+  MODEL=$PARENT; PR=$(read_ini_val reasoning); MODEL=$CHILD; CR=$(read_ini_val reasoning)
+  if [ "${PR:-off}" = "${CR:-off}" ]; then MODEL=$SAVE; return 0; fi
+  SERVED_GRACE=$(served_grace "$(read_ctx)")
+  log "  $CHILD: reasoning ${CR:-off} differs from $PARENT's ${PR:-off}: measuring its own decode (no tuning)"
+  restart
+  R=$(decode_sample "child-decode $CHILD") && DR=0 || DR=$?
+  IFS='|' read -r SPEED _ _ _ _ OOM TOKENS _ FINISH <<< "$R"
+  if [ "$DR" -ne 0 ] || [ "${OOM:-0}" != "0" ] || ! dc_ge "${SPEED:-0}" 0.01; then
+    log "  WARN: could not measure $CHILD's decode (rc=$DR, oom=${OOM:-?}): keeping $PARENT's number"
+    MODEL=$SAVE; return 0
+  fi
+  IC_REC="$MODELS_DIR/$CHILD.json" IC_SPEED=$SPEED IC_TOK=${TOKENS:-0} IC_FIN=${FINISH:-} IC_R=${CR:-off} IC_P=$PARENT python3 -c '
+import json, os, datetime
+e = os.environ; d = json.load(open(e["IC_REC"])); v = float(e["IC_SPEED"]); n = int(float(e["IC_TOK"] or 0))
+d["speed"]["decode_t_s"] = v
+d["speed"]["decode_ms_per_tok"] = round(1000 / v, 4)
+if n > 0:
+    d["speed"]["decode_ms"] = round(n * 1000 / v, 1)
+    d["request"]["completion_tokens"] = n; d["request"]["predicted_n"] = n
+if e["IC_FIN"]: d["request"]["finish_reason"] = e["IC_FIN"]
+d["decode_measured_separately"] = {"reasoning": e["IC_R"], "parent": e["IC_P"], "at": datetime.datetime.now().isoformat(),
+    "note": "decode_t_s, decode_ms, decode_ms_per_tok and the decode request fields were measured on this entry; everything else comes from the parent"}
+json.dump(d, open(e["IC_REC"], "w"), indent=2)
+'
+  log "  $CHILD: decode ${SPEED} t/s (parent $PARENT's figure replaced)"
+  MODEL=$SAVE
+}
+
 # ── cmd_bisect_thorough: legacy exhaustive batch search (kept verbatim) ──
 # The pre-refactor cmd_bisect body (batch ceiling + 64-granularity bisect +
 # shortlist decode gate), preserved byte-for-byte so `--thorough` reproduces the
@@ -5281,6 +5660,11 @@ print(' '.join(out))
 
   log "  after refinement: pick=$PICK (${PICK_PF} t/s)"
 
+  # The pick must hold the decode ceiling (see discover_decode_clamp): CPU-placed entries are never
+  # decode-checked otherwise, and for GPU-placed ones the later checks only catch a spill past
+  # DECODE_CLIFF (30%) or a CPU residency verdict.
+  if [ "$DECODE_CLAMP" -eq 1 ] && { [ "$MODE" = "CPU" ] || [ "$MODE" = "GPU" ]; }; then discover_decode_clamp; fi
+
   local CONFIRM_STATUS=passed
 
   # On a confirm failure, step down through the measured points
@@ -5511,10 +5895,11 @@ discover={
   'ladder':ladder,
   'best_prefill':float('$BEST_PREFILL'),
   'pick':int('$PICK'),
-  'pick_rule':f'best measured PASS point (incl. ${PREFILL_NOISE}-aware refinement); TOL=${PREFILL_TOL}',
+  'pick_rule':f'best measured PASS point (incl. ${PREFILL_NOISE}-aware refinement); TOL=${PREFILL_TOL}; clamped to the decode ceiling in CPU and GPU mode (decode_clamp)',
   'refine_points':sorted(refine_batches),
   'ceiling_coarse':('${HIGHPASS}' + (' PASS / ${CEIL_FAIL_B} ${CEIL_FAIL_R}' if '${CEIL_FAIL_B}' else ' PASS (not probed higher)')),
   'ladder_break':'${CEIL_BREAK:-0}',
+  'decode_clamp':(json.load(open('/tmp/discover_clamp_${MODEL}.json')) if os.path.exists('/tmp/discover_clamp_${MODEL}.json') else None),
   'written_at':datetime.datetime.now().isoformat(),
 }
 with open('$DISC_JSON','w') as f:
@@ -6211,6 +6596,7 @@ reset_parent_full() {
   if ( cmd_bench ); then
     log "  $(date +%H:%M:%S) bench OK for $P"
     RESET_DONE["$P"]=1
+    moecache_after_bench "$P"
   else
     log "  $(date +%H:%M:%S) bench FAILED for $P"
   fi
@@ -6371,6 +6757,24 @@ run_full_suite() {
       fi
       lshow "  $(date +%H:%M:%S) finished bench for $NAME"
     fi
+
+    # step 5: moe-cache (heads only, CPU-placed only; BENCH_MOECACHE=0 skips). A chosen
+    # cache changes decode and prefill, so the bench is re-run and siblings get the setting.
+    if [ "${VERDICTS["$NAME|bench"]:-}" = "OK" ] && [ "$BENCH_MOECACHE" -eq 1 ] \
+       && [ "$NAME" = "$(family_of "$NAME")" ]; then
+      local MC_BEFORE MC_FAM; MC_BEFORE=$(read_ini_val moe-cache-mib); MC_FAM=$(family_members "$NAME")
+      lshow "  $(date +%H:%M:%S) starting moe-cache for $NAME"
+      if ( cmd_moecache ); then
+        if [ "$(read_ini_val moe-cache-mib)" != "$MC_BEFORE" ]; then
+          moecache_sync_family "$NAME" "$MC_FAM"
+          if ( cmd_bench ); then moecache_restore_block "$NAME"; VERDICTS["$NAME|bench"]="OK (moe-cache $(read_ini_val moe-cache-mib))"
+          else VERDICTS["$NAME|bench"]="FAIL (re-bench after moe-cache)"; fi
+        fi
+      else
+        lshow "  $NAME: moe-cache tuning FAILED (entry restored)"
+      fi
+      lshow "  $(date +%H:%M:%S) finished moe-cache for $NAME"
+    fi
   done
 
   # ── Verdict summary ─────────────────────────────────────────
@@ -6520,7 +6924,7 @@ if [ "$#" -eq 0 ]; then
 
   # ── Action: full suite, batch-only, or a quick check ──
   echo ""
-  read -r -p "Run? [f]ull suite / [b]atch tune only / [r]esidency check / [c]tx max / MTP A/B [a] / [v]ision / [d]ownload (default f): " RUN_INPUT
+  read -r -p "Run? [f]ull suite / [b]atch tune only / [r]esidency check / [c]tx max / MTP A/B [a] / [m]oe-cache / [v]ision / [d]ownload (default f): " RUN_INPUT
   case "${RUN_INPUT:-f}" in
     [dD]*)
       echo ""
@@ -6537,6 +6941,14 @@ if [ "$#" -eq 0 ]; then
       echo ""
       confirm "Proceed with this plan?" || { echo "Aborted."; exit 1; }
       exec "$0" vision $(for i in $MODEL_IDXS; do echo -n "$(model_name "$i") "; done)
+      ;;
+    [mM]*)
+      echo ""
+      echo "=== MOE-CACHE PLAN ==="
+      for i in $MODEL_IDXS; do echo "  $(model_name "$i"): moe-cache-mib sweep (CPU-placed heads only) → validate → re-bench → copy to family"; done
+      echo ""
+      confirm "Proceed with this plan?" || { echo "Aborted."; exit 1; }
+      exec "$0" moecache $(for i in $MODEL_IDXS; do echo -n "$(model_name "$i") "; done)
       ;;
     [aA]*)
       echo ""
@@ -6748,6 +7160,30 @@ case "$CMD" in
       mtp_off_rebisect || true
     done
     ;;
+  moecache)
+    # moe-cache-mib on/off sweep for already-tuned CPU-placed entries (cmd_moecache).
+    [ $# -ge 1 ] || { echo "Usage: bench.sh moecache <models...>"; exit 1; }
+    for m in "$@"; do
+      MODEL=$m
+      lshow ""
+      lshow "=============== MOE-CACHE: $m ==============="
+      ensure_model_cached "$m" || { lshow "  $m: STALL (download failed — skipping)"; continue; }
+      MC_BEFORE=$(read_ini_val moe-cache-mib); MC_FAM=$(family_members "$m")
+      ( cmd_moecache ) || { lshow "  $m: moe-cache tuning FAILED"; continue; }
+      [ "$(read_ini_val moe-cache-mib)" = "$MC_BEFORE" ] && continue
+      if ! ( cmd_bench ); then lshow "  $m: re-bench FAILED"; continue; fi
+      moecache_restore_block "$m"
+      if [ "$INHERIT_MODE" -eq 1 ]; then
+        moecache_sync_family "$m" "$MC_FAM"
+        while read -r SIB; do
+          [ -z "$SIB" ] || [ "$SIB" = "$m" ] && continue
+          lshow "  $SIB: inheriting from $m (JSON copied, no bench)"; inherit_json "$m" "$SIB"; inherit_remeasure "$m" "$SIB"
+        done <<< "$MC_FAM"
+      else
+        lshow "  $m: siblings not updated (--no-inherit)"
+      fi
+    done
+    ;;
   mtpab)
     # Quick path for already-benched entries: A/B → (re-bisect if MTP off and the
     # batch was memory-bound) → bench → re-inherit the family.
@@ -6765,6 +7201,7 @@ case "$CMD" in
         if [ "$INHERIT_MODE" -eq 1 ]; then
           lshow "  $SIB: inheriting from $m (JSON copied, no bench)"
           inherit_json "$m" "$SIB"
+          inherit_remeasure "$m" "$SIB"
         else
           lshow "  $SIB: not re-inherited (--no-inherit) — run 'bench.sh mtpab $SIB' for its own A/B"
         fi
