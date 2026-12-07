@@ -1966,8 +1966,9 @@ gguf_present() {
     [ -e "$SNAP/$FILE" ]; return
   fi
   if [ -n "$QUANT" ]; then
-    # Single-file: <name>-<quant>.gguf ; split: <name>-<quant>-00001-of-000NN.gguf
-    MATCH=$(find "$SNAP" -maxdepth 1 \
+    # Single-file: <name>-<quant>.gguf ; split: <name>-<quant>-00001-of-000NN.gguf; either at the
+    # snapshot root or in a folder named for the quant (Unsloth's larger repos: UD-Q4_K_XL/<name>-...-0000N-of-0000M.gguf)
+    MATCH=$(find "$SNAP" -maxdepth 2 \
       \( -iname "*-${QUANT}.gguf" -o -iname "*-${QUANT}-0*-of-*.gguf" \) \
       -print -quit 2>/dev/null)
   else
@@ -2104,7 +2105,8 @@ try:
 except Exception:
     sys.exit(2)
 size = {t["path"]: t.get("size", 0) for t in tree if t.get("type") == "file"}
-root = [p for p in size if "/" not in p and p.endswith(".gguf")]
+# the repo root, plus a top-level folder named for the quant (Unsloth's larger repos keep a quant's shards there)
+root = [p for p in size if p.endswith(".gguf") and ("/" not in p or (quant and p.split("/")[0].lower() == quant.lower()))]
 aux = lambda p: p.lower().startswith(("mmproj", "mtp-", "dspark"))
 if hf_file:
     # A `.gguf` hf-file may be the local link to a `<name>.gguf_file` the repo
@@ -6055,19 +6057,30 @@ with open('$INI') as f: c = f.read()
 m = re.search(r'\['+re.escape('$MODEL')+r'\].*?hf\s*=\s*(\S+)', c, re.DOTALL)
 if not m:
     print(''); exit()
-repo = m.group(1).split(':')[0]
+spec = m.group(1)
+repo = spec.split(':')[0]
+quant = spec.split(':',1)[1].lower() if ':' in spec else ''
 hub = os.path.join('$ROOT', '.local', 'llama-cpp_data', 'hub', 'models--' + repo.replace('/', '--'))
+snaps = sorted(glob.glob(os.path.join(hub, 'snapshots', '*')))
+def real(p):
+    return os.path.getsize(p) if os.path.exists(p) else 0
 paths = []
-for snap in sorted(glob.glob(os.path.join(hub, 'snapshots', '*'))):
-    for gguf in glob.glob(os.path.join(snap, '*.gguf')):
+for snap in snaps[-1:]:
+    for gguf in glob.glob(os.path.join(snap, '*.gguf')) + glob.glob(os.path.join(snap, '*', '*.gguf')):
         base = os.path.basename(gguf)
         if 'mmproj' in base or base.startswith('mtp-'):
+            continue
+        rel = os.path.relpath(gguf, snap)
+        # a quant folder (Unsloth) holds one quant's shards: keep only the named one
+        if os.sep in rel and quant and rel.split(os.sep)[0].lower() != quant:
             continue
         paths.append(gguf)
 if not paths:
     print(''); exit()
-p = paths[0]
-size = os.path.getsize(p) if os.path.exists(p) else os.path.getsize(os.path.realpath(p))
+# sharded model: every -0000N-of-0000M file counts
+shards = [q for q in paths if re.search(r'-\d{5}-of-\d{5}\.gguf$', q)]
+use = shards if shards else paths[:1]
+size = sum(real(q) for q in use)
 print(f'{size/1024/1024/1024:.2f}')
 " 2>/dev/null || echo "")
 
@@ -6478,7 +6491,7 @@ data = {
         'max_tokens': $DECODE_MAX_TOKENS,
         'prefill_prompt_tokens': $PROMPT_TOKENS,
         'decode_prompt_tokens': speed.get('request', {}).get('decode_prompt_tokens', 0),
-        'model_file_size_gb': ${MODEL_FILE_SIZE:-null},
+        'model_file_size_gb': ${MODEL_FILE_SIZE:-None},
         'build_info': '${BUILD_INFO}',
         'wall_time_s': $WALL_TIME_S,
     },
