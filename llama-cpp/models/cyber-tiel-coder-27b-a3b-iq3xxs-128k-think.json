@@ -1,0 +1,173 @@
+{
+  "model": "cyber-tiel-coder-27b-a3b-iq3xxs-128k-think",
+  "ctx": 131072,
+  "batch": 768,
+  "ubatch": 768,
+  "placement": "GPU",
+  "bench_date": "2026-12-19T22:28:02.690451",
+  "bench_method": "bench_model.sh v2",
+  "backend": "llama-cpp",
+  "config": {
+    "temp": "0.8",
+    "top_k": "45",
+    "top_p": "0.95",
+    "min_p": "0.00",
+    "repeat_penalty": "1.045",
+    "threads": "20",
+    "threads_batch": "20",
+    "cache_type_k": "q4_0",
+    "cache_type_v": "q4_0",
+    "ngl": "-1",
+    "hf": "ManniX-ITA/Cyber-Tiel-Coder-27B-A3B-GGUF:IQ3_XXS",
+    "quant": "IQ3_XXS",
+    "reasoning": "on",
+    "ctx": "131072",
+    "batch": "768"
+  },
+  "bench": {
+    "max_tokens": 4000,
+    "prefill_prompt_tokens": 98304,
+    "decode_prompt_tokens": 287,
+    "model_file_size_gb": 9.76,
+    "build_info": "llama-cpp 1.1.0-dev (build 1, commit 74e7f44)",
+    "wall_time_s": 56
+  },
+  "speed": {
+    "prefill_t_s": 1880.03,
+    "prefill_ms": 34789.28,
+    "prefill_ms_per_tok": 0.5319,
+    "decode_t_s": 56.7,
+    "decode_ms": 70546.7,
+    "decode_ms_per_tok": 17.6367
+  },
+  "request": {
+    "prefill_prompt_tokens": 65584,
+    "decode_prompt_tokens": 287,
+    "max_tokens": 4000,
+    "completion_tokens": 4000,
+    "total_tokens": 3620,
+    "cached_tokens": 179,
+    "cache_n": 179,
+    "predicted_n": 4000,
+    "finish_reason": "length",
+    "truncated": false,
+    "degeneracy": 0.0284
+  },
+  "mtp": {
+    "acceptance": null,
+    "draft_accepted": null,
+    "draft_generated": null,
+    "draft_mean_len": null,
+    "n_max_loaded": null,
+    "p_min_loaded": null,
+    "tuning_status": "not_mtp",
+    "tuning_reason": "mtp_spills: GPU-resident without MTP, CPU with it (batch 256)",
+    "tuned_n_max": null,
+    "tuned_p_min": null,
+    "placement_baseline": null,
+    "tuning_samples": [],
+    "tuning_written_at": "2026-12-19T22:16:51.334505",
+    "ab": null,
+    "configured_n_max": null,
+    "configured_p_min": null,
+    "drafter": "none"
+  },
+  "discover": {
+    "mode": "GPU",
+    "refine_mode": "64",
+    "confirm": "passed",
+    "ladder": [
+      {
+        "batch": 256,
+        "status": "PASS",
+        "prefill": 1881.77
+      },
+      {
+        "batch": 512,
+        "status": "PASS",
+        "prefill": 2216.7
+      },
+      {
+        "batch": 1024,
+        "status": "SPILL",
+        "prefill": null
+      },
+      {
+        "batch": 704,
+        "status": "REFINE",
+        "prefill": 2369.46
+      },
+      {
+        "batch": 768,
+        "status": "REFINE",
+        "prefill": 2493.61
+      },
+      {
+        "batch": 896,
+        "status": "FAIL",
+        "prefill": null
+      }
+    ],
+    "best_prefill": 2216.7,
+    "pick": 768,
+    "pick_rule": "best measured PASS point (incl. 0.03-aware refinement); TOL=0; clamped to the decode ceiling in CPU and GPU mode (decode_clamp)",
+    "refine_points": [
+      704,
+      768
+    ],
+    "ceiling_coarse": "512 PASS / 1024 SPILL",
+    "ladder_break": "1",
+    "decode_clamp": null,
+    "written_at": "2026-12-19T22:26:15.128360"
+  },
+  "hardware": {
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 3060",
+      "driver_version": "610.57.04",
+      "memory_total_mib": 12288,
+      "power_limit_w": 170.0,
+      "clocks_max_sm_mhz": 2130,
+      "clocks_max_mem_mhz": 7501,
+      "compute_cap": "8.6",
+      "count": 1
+    },
+    "cpu": {
+      "model": "Intel(R) Xeon(R) CPU E5-2697 v3 @ 2.60GHz",
+      "sockets": 1,
+      "cores": 14,
+      "threads": 28,
+      "max_mhz": "3600.0000",
+      "min_mhz": "1200.0000"
+    },
+    "ram_total_mib": 128644,
+    "kernel": "7.1.8-arch1-3",
+    "hostname": "W-SRV1",
+    "arch": "x86_64",
+    "run": {
+      "avg_cpu_pct": 95.6,
+      "avg_gpu_util_pct": 72.3,
+      "avg_gpu_mem_util_pct": 35.8,
+      "cpu_stddev_pct": 15.5,
+      "peak_vram_mib": 10940,
+      "peak_power_w": 133.02,
+      "peak_temp_c": 64,
+      "peak_clocks_sm_mhz": 1950,
+      "peak_clocks_mem_mhz": 7301,
+      "final_vram_mib": 10940,
+      "final_temp_c": 59,
+      "final_power_w": 49.72,
+      "ram_used_mib": 26600,
+      "rss_mib": 2064,
+      "sample_count": 23
+    }
+  },
+  "propagated": true,
+  "propagated_from": "cyber-tiel-coder-27b-a3b-iq3xxs-128k",
+  "propagated_date": "2026-12-19T22:28:03.065808",
+  "decode_measured_separately": {
+    "reasoning": "on",
+    "parent": "cyber-tiel-coder-27b-a3b-iq3xxs-128k",
+    "at": "2026-12-19T22:29:34.949857",
+    "note": "decode_t_s, decode_ms, decode_ms_per_tok and the decode request fields were measured on this entry; everything else comes from the parent"
+  }
+}
