@@ -35,11 +35,11 @@ machine-specific skills) stays in the config volume.
 | `agents/engineer.md` | primary | inkling-2-mini-q4-96k-think-loopgpu | plans, has coders write the bulk of the code and makes the surgical edits itself, quick-checks their work, then advisor until PASS, then reviewer, then (work orders) auditor until accepted |
 | `agents/coder.md` | subagent | mellum-2.1-12b-a2.5b-q4-128k-think | makes file changes (code, data, documents) from a complete brief; only the named files |
 | `agents/scout.md` | subagent | mellum (same entry) | read-only search; answers with `path:line` evidence |
-| `agents/vision.md` | subagent | gemma-4-12b-q4-qat-mtp-64k-vision | reads images for the text-only agents |
-| `agents/advisor.md` | subagent | nail-qwen3.6-35b-a3b-q4-mtp-128k-think-coder | checks work and plans against the source documents; verdict `PASS` / `NOT PASSED` / `CAN'T VERIFY` |
+| `agents/vision.md` | subagent | gemma-4-12b-q4-64k-vision | reads images for the text-only agents |
+| `agents/advisor.md` | subagent | nail-qwen3.6-35b-a3b-q4-128k-think-coder | checks work and plans against the source documents; verdict `PASS` / `NOT PASSED` / `CAN'T VERIFY` |
 | `agents/reviewer.md` | subagent | nail-qwen (same entry) | reviews the code changes for defects |
-| `agents/triage.md` | primary | groot-19b-a3b-iq3m-mtp-128k-think-coder | triages issues into ranked work orders and keeps the triage index |
-| `agents/auditor.md` | subagent | cyber-tiel-coder-35b-a3b-q4-mtp-128k-think-coder | audits a finished work order: accepted and committed, returned, amended, or needs the user |
+| `agents/triage.md` | primary | groot-19b-a3b-iq3m-128k-think-coder | triages issues into ranked work orders and keeps the triage index |
+| `agents/auditor.md` | subagent | cyber-tiel-coder-35b-a3b-q4-128k-think-coder | audits a finished work order: accepted and committed, returned, amended, or needs the user |
 | `commands/implement.md` | `/implement <work order, issue or task>` | | the engineer implements it; a work order or issue ends with the auditor |
 | `commands/review.md` | `/review [focus]` | | reviewer on uncommitted changes (else branch vs base) |
 | `commands/verify.md` | `/verify [docs / focus]` | | advisor against the source documents |

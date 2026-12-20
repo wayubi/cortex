@@ -17,9 +17,9 @@ section", log line: `"Inherited parent MTP config: ..."`).
 ### Why, exactly (verified live, not just read)
 
 Confirmed against a real run (`logs/bench_20260910-1940.log`): the parent
-`deepseek-v4-pro-qwen3.5-9b-q4-mtp-128k-think` benched successfully end-to-end
+`deepseek-v4-pro-qwen3.5-9b-q4-128k-think` benched successfully end-to-end
 (`mtpcheck`/`bisect`/`mtp`/`bench` all `OK`, `mtp.tuning_status` in its JSON is `"ok"`). The
-sibling `deepseek-v4-pro-qwen3.5-9b-q4-mtp-128k-think-coder` correctly took the inherit path and
+sibling `deepseek-v4-pro-qwen3.5-9b-q4-128k-think-coder` correctly took the inherit path and
 the log printed `"Inherited parent MTP config: spec-draft-n-max=2 spec-draft-p-min=0.7"`. But the
 child's actual `models.ini` section (checked immediately after) has **no** `spec-type`,
 `spec-draft-n-max`, or `spec-draft-p-min` line at all. Three compounding bugs in
@@ -179,8 +179,8 @@ This is testable without a fresh expensive bench run, because the deepseek paren
 `tuning_status: "ok"` JSON on disk from the run that exposed the bug:
 
 1. `bash -n tools/bench.sh` after the edit.
-2. Directly call `inherit_json deepseek-v4-pro-qwen3.5-9b-q4-mtp-128k-think
-   deepseek-v4-pro-qwen3.5-9b-q4-mtp-128k-think-coder` (source the functions the same way this
+2. Directly call `inherit_json deepseek-v4-pro-qwen3.5-9b-q4-128k-think
+   deepseek-v4-pro-qwen3.5-9b-q4-128k-think-coder` (source the functions the same way this
    session's live tests did — truncate the file before `# ── MAIN` and source it, or invoke via
    the real dispatcher's inherit path) and confirm the child's `models.ini` section now has
    `spec-type = draft-mtp`, `spec-draft-n-max = 2`, `spec-draft-p-min = 0.7`.

@@ -18,7 +18,7 @@ Add `unsloth/gemma-4-12B-it-qat-GGUF:UD-Q4_K_XL` (6.72 GB, dense 12B, hybrid att
 ## Step 1 — Add entries (new "Gemma 4 QAT" section)
 
 ```
-[gemma-4-12b-qat-16k]
+[gemma-4-12b-16k]
 hf               = unsloth/gemma-4-12B-it-qat-GGUF:UD-Q4_K_XL
 temp             = 1.0
 top-p            = 0.95
@@ -33,7 +33,7 @@ spec-draft-p-min = 0.7
 batch-size       = 4096
 ubatch-size      = 4096 ; tuning start
 
-[gemma-4-12b-qat-think-16k]
+[gemma-4-12b-think-16k]
 (identical, except chat-template-kwargs = {"enable_thinking": true})
 ```
 

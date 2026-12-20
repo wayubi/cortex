@@ -1,7 +1,7 @@
 ---
 description: Reviews code changes (the git diff) for bugs, regressions, security issues and missing tests. Use after making changes and before committing. For checking work against requirements, specs or work orders, use the advisor.
 mode: subagent
-model: cortex-llama-cpp/nail-qwen3.6-35b-a3b-q4-mtp-128k-think-coder
+model: cortex-llama-cpp/nail-qwen3.6-35b-a3b-q4-128k-think-coder
 permissions:
   - action: edit
     resource: "*"

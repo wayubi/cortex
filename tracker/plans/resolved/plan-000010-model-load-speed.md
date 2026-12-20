@@ -27,7 +27,7 @@ be held by the model that is loaded.
 
 A switch to `glm-4.7-30b-a3b-flash-q4-128k-think-coder` on 2026-10-21 took **2 min 47 s** to load
 (`load_model: loading model` at 0:00.36 → `model loaded` at 2:47.9 in the child log). The same
-day `gemma-4-12b-q4-qat-mtp-32k-think` loaded in **6.5 s** because its file was still in the page cache.
+day `gemma-4-12b-q4-32k-think` loaded in **6.5 s** because its file was still in the page cache.
 
 Measured causes:
 
@@ -59,8 +59,8 @@ Before changing anything, record a baseline so each option's gain is measured ra
 3. **Which mirror served the load** matters (§0), so measure each case three times and report all three.
 4. Record for each load: wall time, `fincore` before/after, and the child's `VmRSS`, `VmLck`, `VmSwap`
    from `/proc/<pid>/status`.
-5. Test models: `gemma-4-12b-q4-qat-mtp-32k` (GPU-resident, 6.7 GB) and
-   `tiel-coder-35b-a3b-q4-mtp-128k-think-coder` (CPU-resident MoE, 22 GB, a bot client's production model).
+5. Test models: `gemma-4-12b-q4-32k` (GPU-resident, 6.7 GB) and
+   `tiel-coder-35b-a3b-q4-128k-think-coder` (CPU-resident MoE, 22 GB, a bot client's production model).
 6. Only run this while cortex is idle. Check `curl -s localhost:8080/availability` first: `busy` false and
    `human_pending` false. A load you trigger evicts whatever is resident.
 

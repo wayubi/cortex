@@ -224,8 +224,8 @@ JSON in `<backend>/models/`. Usage is in its header. **Method and evidence:
   3–4× slower, CPU 270%+). Check placement again after any `spec-draft-n-max` change. Shrink the draft
   with `spec-draft-type-k/v = q4_0`; never use `spec-draft-ngl`, which pushes main-model layers to CPU.
 - **MTP settings are speed-only** (output is unchanged by construction). MTP is kept only if it beats
-  MTP off by more than 2%; `mtp.ab.decision: off` removes the spec-* keys. `-mtp` in a name marks an
-  MTP-capable model, not MTP on.
+  MTP off by more than 2%; `mtp.ab.decision: off` removes the spec-* keys. Model names carry no MTP
+  or QAT tags; MTP is on only when `spec-type = draft-mtp`, and QAT is a property of the checkpoint.
 - **The routers run offline** (`offline = true` in every `[*]`): an online load first asks Hugging Face
   for the file list, and a failed connection once stalled a load ~5 min while the coordinator waited.
   A model added by hand fails to load until fetched: `bench.sh fetch <entries…>` downloads with

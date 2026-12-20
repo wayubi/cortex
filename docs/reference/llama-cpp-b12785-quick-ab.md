@@ -24,29 +24,29 @@ Both built from `llama-cpp/Dockerfile` (CUDA 12.4, `CUDA_ARCH` 86), same `models
 - Speeds are llama.cpp's own `timings.prompt_per_second` and `timings.predicted_per_second`.
 - Old build measured first, then the router was recreated on the new image and the same list run.
   Cortex idle in both runs.
-- `dirk-qwen3.8-27b-gsq-iq2xs-mtp-63k` excluded: its file is not in the HF cache, so it fails to
+- `dirk-qwen3.8-27b-gsq-iq2xs-63k` excluded: its file is not in the HF cache, so it fails to
   load offline on either build.
 
 ## Results
 
 | Model (entry) | Prefill old | Prefill new | Δ | Decode old | Decode new | Δ |
 |---|---|---|---|---|---|---|
-| cyber-tiel-coder-35b-a3b-q4-mtp-64k | 869 | 1,211 | **+39%** | 37.4 | 37.4 | 0% |
-| tiel-coder-35b-a3b-q4-mtp-64k | 723 | 984 | **+36%** | 37.5 | 43.5 | **+16%** |
-| groot-19b-a3b-iq3m-mtp-128k | 2,084 | 2,782 | **+34%** | 59.1 | 61.5 | +4% |
-| nail-qwen3.6-35b-a3b-q4-mtp-64k | 924 | 1,139 | **+23%** | 34.8 | 38.6 | **+11%** |
-| qwen-3.6-35b-a3b-q4-mtp-64k | 998 | 1,144 | **+15%** | 38.3 | 42.2 | **+10%** |
-| saluki-27b-iq2-mtp-72k | 473 | 528 | +12% | 28.6 | 29.3 | +2% |
+| cyber-tiel-coder-35b-a3b-q4-64k | 869 | 1,211 | **+39%** | 37.4 | 37.4 | 0% |
+| tiel-coder-35b-a3b-q4-64k | 723 | 984 | **+36%** | 37.5 | 43.5 | **+16%** |
+| groot-19b-a3b-iq3m-128k | 2,084 | 2,782 | **+34%** | 59.1 | 61.5 | +4% |
+| nail-qwen3.6-35b-a3b-q4-64k | 924 | 1,139 | **+23%** | 34.8 | 38.6 | **+11%** |
+| qwen-3.6-35b-a3b-q4-64k | 998 | 1,144 | **+15%** | 38.3 | 42.2 | **+10%** |
+| saluki-27b-iq2-72k | 473 | 528 | +12% | 28.6 | 29.3 | +2% |
 | swift-1.5-qwen3.8-27b-gsq-iq2xs-114k | 480 | 540 | +12% | 20.6 | 22.0 | +7% |
 | gpt-oss-20b-a4b-q4-64k-think-medium | 2,193 | 2,407 | +10% | 51.8 | 56.8 | +10% |
-| swift-1.5-qwen3.8-27b-gsq-iq2xs-mtp-63k | 456 | 497 | +9% | 32.8 | 36.1 | +10% |
+| swift-1.5-qwen3.8-27b-gsq-iq2xs-63k | 456 | 497 | +9% | 32.8 | 36.1 | +10% |
 | lfm-2.5-8b-a1b-q4-32k-think | 6,169 | 6,749 | +9% | 138.3 | 138.1 | 0% |
-| qwen-3.5-9b-q4-mtp-64k | 1,570 | 1,702 | +8% | 58.4 | 68.7 | **+18%** |
+| qwen-3.5-9b-q4-64k | 1,570 | 1,702 | +8% | 58.4 | 68.7 | **+18%** |
 | mellum-2.1-12b-a2.5b-q4-128k-think | 3,477 | 3,726 | +7% | 109.7 | 107.6 | −2% |
 | lfm-2.5-24b-a2b-q4-64k-think | 2,156 | 2,242 | +4% | 58.2 | 57.6 | −1% |
 | zamai-llama3-pashto-q8-8k | 2,156 | 2,244 | +4% | 32.3 | 32.7 | +1% |
-| gemma-4-26b-a4b-q4-qat-mtp-32k | 1,436 | 1,382 | −4% | 44.7 | 45.6 | +2% |
-| gemma-4-12b-q4-qat-mtp-32k | 1,221 | 996 | **−18%** | 55.0 | 61.1 | **+11%** |
+| gemma-4-26b-a4b-q4-32k | 1,436 | 1,382 | −4% | 44.7 | 45.6 | +2% |
+| gemma-4-12b-q4-32k | 1,221 | 996 | **−18%** | 55.0 | 61.1 | **+11%** |
 
 Prefill and decode in tokens per second. **Bold:** a change beyond ±10%.
 

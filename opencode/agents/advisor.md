@@ -1,7 +1,7 @@
 ---
 description: Read-only second opinion that checks your work and plans against the project's source documents (requirements, specs, work orders, issues, review rounds, project instructions). Use before reporting work as done, when choosing an approach, or when stuck. Give it the paths of the source documents and the deliverable, not your summary of them; it will check your claims against them.
 mode: subagent
-model: cortex-llama-cpp/nail-qwen3.6-35b-a3b-q4-mtp-128k-think-coder
+model: cortex-llama-cpp/nail-qwen3.6-35b-a3b-q4-128k-think-coder
 permissions:
   - action: edit
     resource: "*"

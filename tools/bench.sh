@@ -44,7 +44,7 @@
 # models.ini BEFORE the bisect, so the bisect runs against the true MTP state.
 # mtp ends with an A/B: decode with the tuned MTP config vs MTP off on the same
 # entry; MTP is kept only when it is faster (supporting MTP != gaining from it).
-# Names are not touched: -mtp in a name marks an MTP-capable model, not MTP on.
+# Names are not touched by MTP decisions; MTP is on only when spec-type=draft-mtp.
 # Failures are logged and skipped; a verdict table is printed at the end.
 #
 # Reads/writes the backend's models.ini. Logs to logs/bench_<timestamp>.log.

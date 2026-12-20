@@ -1,7 +1,7 @@
 ---
 description: Looks at images (screenshots, diagrams, photos, scanned pages) and describes or reads them. The other models are text-only, so use this for anything visual. Give it the image file paths and exactly what to look for or extract.
 mode: subagent
-model: cortex-llama-cpp/gemma-4-12b-q4-qat-mtp-64k-vision
+model: cortex-llama-cpp/gemma-4-12b-q4-64k-vision
 permissions:
   - action: edit
     resource: "*"

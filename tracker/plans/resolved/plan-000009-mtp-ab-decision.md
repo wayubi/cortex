@@ -33,7 +33,7 @@ That assumption is false on this card. The first same-file comparison:
 
 | entry | MTP | decode t/s | prefill t/s |
 |---|---|---|---|
-| `tiel-coder-35b-a3b-q4-mtp-64k` | on (n_max 2, tuned, acceptance 0.82) | 33.52 | 1277 |
+| `tiel-coder-35b-a3b-q4-64k` | on (n_max 2, tuned, acceptance 0.82) | 33.52 | 1277 |
 | `tiel-coder-35b-a3b-q4-64k` (smoke test) | off | **36.08** | **1408** |
 
 The comparison used the same GGUF, ctx, batch (5568) and llama.cpp build (`3737e41`), and the router
@@ -56,12 +56,12 @@ Entry names do not change: `-mtp` marks an MTP-capable model, not MTP on.
 
 | class | examples | expected outcome |
 |---|---|---|
-| Dense, GPU-resident, built-in MTP head | `qwen-3.5-9b-q4-mtp-*`, `ornith-1.5-9b-q4-mtp-*`, `deepseek-v4-pro-qwen3.5-9b-*`, `saluki-27b-iq2-mtp-*` | MTP kept (modest gain) |
-| Dense, GPU-resident, separate drafter GGUF | `gemma-4-12b-q4-qat-mtp-*` (`mtp-gemma-4-12B-it.gguf` auto-discovered) | likely kept |
-| MoE, lightly spilled, separate drafter | `gemma-4-26b-a4b-q4-qat-mtp-*` | unknown; measured |
-| MoE, CPU-resident, built-in MTP head | `qwen-3.6-35b-a3b-q4-mtp-*`, `nail-qwen3.6-*`, `tiel-coder-35b-a3b-q4-mtp-*`, `cyber-tiel-coder-35b-a3b-q4-mtp-*`, `tiel-coder-35b-a3b-apex-mtp-*` | likely **off** |
-| MoE, CPU-resident, separate `mtp-*.gguf` head | `cyber-tiel-coder-35b-a3b-apex-mtp-*` | likely off (with MTP off the draft file is not loaded at all) |
-| prism-llama-cpp router (Bonsai PQ2/PTQ1, MTP) | `bonsai-2-27b-*-mtp-*` | measured the same way (bench.sh is backend-agnostic) |
+| Dense, GPU-resident, built-in MTP head | `qwen-3.5-9b-q4-*`, `ornith-1.5-9b-q4-*`, `deepseek-v4-pro-qwen3.5-9b-*`, `saluki-27b-iq2-*` | MTP kept (modest gain) |
+| Dense, GPU-resident, separate drafter GGUF | `gemma-4-12b-q4-*` (`mtp-gemma-4-12B-it.gguf` auto-discovered) | likely kept |
+| MoE, lightly spilled, separate drafter | `gemma-4-26b-a4b-q4-*` | unknown; measured |
+| MoE, CPU-resident, built-in MTP head | `qwen-3.6-35b-a3b-q4-*`, `nail-qwen3.6-*`, `tiel-coder-35b-a3b-q4-*`, `cyber-tiel-coder-35b-a3b-q4-*`, `tiel-coder-35b-a3b-apex-*` | likely **off** |
+| MoE, CPU-resident, separate `mtp-*.gguf` head | `cyber-tiel-coder-35b-a3b-apex-*` | likely off (with MTP off the draft file is not loaded at all) |
+| prism-llama-cpp router (Bonsai PQ2/PTQ1, MTP) | `bonsai-2-27b-ptq1-*` | measured the same way (bench.sh is backend-agnostic) |
 | Model rejected at mtpcheck (`mtp_spills`, no MTP layers, MTP context OOM) | `dirk-qwen3.8-27b-*` | **unchanged**: never reaches the A/B |
 | Non-MTP models | glm, lfm, mellum, gpt-oss, minicpm, … | **unchanged**: `cmd_mtp` never runs |
 | `-think` / `-coder` siblings | every family | inherit the head's decision (Step 4) |
@@ -139,7 +139,7 @@ MTP_AB_TIE=0.02           # MTP kept only if its mean beats MTP-off by MORE than
    `restore_mtp` in `cmd_mtp_discover`: the ini must never be left with MTP half-removed. A completed
    `off` decision is not a failure and must not be restored.
 
-**Acceptance:** `bash -n tools/bench.sh` passes. Running `bench.sh mtp tiel-coder-35b-a3b-q4-mtp-64k`
+**Acceptance:** `bash -n tools/bench.sh` passes. Running `bench.sh mtp tiel-coder-35b-a3b-q4-64k`
 ends with `MTP A/B: … → MTP OFF`, and the section has no `spec-*` lines. Expectation:
 on ≈ 33.5, off ≈ 36.
 
@@ -164,7 +164,7 @@ on ≈ 33.5, off ≈ 36.
    same thing again at exit, which is harmless. `tuned_n_max` / `tuned_p_min` keep the tuned values
    even when the decision is `off`; they document what MTP was compared at.
 
-**Acceptance:** after Step 1's run, `/tmp/mtp_status_tiel-coder-35b-a3b-q4-mtp-64k.json` has
+**Acceptance:** after Step 1's run, `/tmp/mtp_status_tiel-coder-35b-a3b-q4-64k.json` has
 `"status":"ok"` and `"ab":{"decision":"off",…}` with two `on` and two `off` samples.
 
 ### Step 3: `cmd_bench` merges the A/B and skips the stale guard on `off`
@@ -178,7 +178,7 @@ In the python block that builds `_mtp_tuning` (the "Merge the §6.4 MTP tuning s
 3. Nothing else changes. `meta['mtp']['is_mtp']` is derived from the ini and will be `false` for an
    `off` model, so `acceptance` etc. come out `null`, as they should.
 
-**Acceptance:** `bench.sh bench tiel-coder-35b-a3b-q4-mtp-64k` after Steps 1–2 writes a JSON with
+**Acceptance:** `bench.sh bench tiel-coder-35b-a3b-q4-64k` after Steps 1–2 writes a JSON with
 `mtp.tuning_status: "ok"`, `mtp.ab.decision: "off"`, `mtp.is_mtp`/`drafter` reflecting no MTP, and decode
 ≈ 36 t/s. It must **not** print `tuning_status stale`.
 
@@ -199,7 +199,7 @@ from an earlier run would then keep MTP.
 3. **Otherwise:** keep the existing branch unchanged. That covers `on`, `inconclusive`, and absent
    (legacy JSON with no A/B).
 
-**Acceptance:** with the parent `tiel-coder-35b-a3b-q4-mtp-64k` decided `off`, a full-suite run over
+**Acceptance:** with the parent `tiel-coder-35b-a3b-q4-64k` decided `off`, a full-suite run over
 its siblings (`-think`, `-think-coder`) leaves those sections without `spec-*`. Their JSONs carry
 `mtp.ab.decision: "off"` (copied with the parent record).
 
@@ -252,8 +252,8 @@ model, because it is derived from the ini.
    it.
 2. Re-run the full suite with `--reset-parent` on every MTP family head, so each record gets an A/B.
    Start with these, in this order:
-   1. `tiel-coder-35b-a3b-q4-mtp-64k` (known answer: off);
-   2. `qwen-3.5-9b-q4-mtp-16k` (expected: on);
+   1. `tiel-coder-35b-a3b-q4-64k` (known answer: off);
+   2. `qwen-3.5-9b-q4-16k` (expected: on);
    3. the remaining 35B-A3B heads;
    4. `gemma-4-26b-a4b-*`;
    5. Bonsai (prism backend).

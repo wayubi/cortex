@@ -124,7 +124,7 @@ Procedure (`cmd_bisect_discover`):
   the prefill graph is far larger. On hybrid/SSM models the server truncates at the ceiling
   (`truncated = 1`, `finish_reason = length`) rather than shifting KV; full context is still reached.
 - **Long decode.** Repetitive saturation filler gets high draft acceptance and can mask a decode-time
-  OOM: `qwen-3.5-9b-q4-mtp-16k-think` passed saturation at batch 2048 and OOM'd at `n_decoded ≈ 5.4K`
+  OOM: `qwen-3.5-9b-q4-16k-think` passed saturation at batch 2048 and OOM'd at `n_decoded ≈ 5.4K`
   on real text.
 - **ini restore.** Both tuners snapshot the section and restore it on a non-zero exit (Ctrl-C included).
 
@@ -197,7 +197,8 @@ over the RAM bus (`tiel-coder-35b-a3b-q4` @ 64K: 33.5 t/s with MTP, 36.1 without
   30.3 vs 30.5, 28.9 vs 28.0, 24.1 vs 25.0 t/s). Otherwise up to `MTP_AB_SAMPLES` (2) per side, on means.
 - **MTP is kept only if it beats off by more than `MTP_AB_TIE` (2%)**; a tie goes to off, which deletes
   the spec-* keys. A side with no valid sample, or a STALL, keeps the tuned config (`inconclusive`).
-- `-mtp` in a name marks an MTP-capable GGUF, not MTP on; names never change.
+- Model names carry no `-mtp`/`-qat` tags; MTP is on only with `spec-type = draft-mtp` (capability is
+  in the GGUF), and QAT is a property of the checkpoint.
 - After `off` the batch stays valid (it was validated with the draft present). The bisect re-runs
   without MTP only when the pick was memory-bound (`mtp_off_rebisect_needed`).
 - Cost ~2.5–3 min per head on a clear result, ~5–6 min close. `bench.sh mtpab <heads…>` runs only the
@@ -221,7 +222,7 @@ copies the section to `[<src>-ctxmax]` (the source is never modified) and bisect
 context (`<arch>.context_length` from the GGUF header, tried first). Each step: `tiny_probe` → a check
 that the child logged `n_ctx_slot` equal to the request (a silent clamp fails) → `residency_probe`. No
 saturation or long-decode: the full suite validates the new entry. On success the copy is renamed by
-its `-NNk` suffix (`saluki-27b-iq2-mtp-64k` → `-112k`), `ctx-size` carries `; ctxmax pick`, and it is a
+its `-NNk` suffix (`saluki-27b-iq2-64k` → `-112k`), `ctx-size` carries `; ctxmax pick`, and it is a
 new family head needing the full suite. Batch is not re-tuned. On failure the copy is removed.
 
 ## Vision entries (`bench.sh vision <models…>`)

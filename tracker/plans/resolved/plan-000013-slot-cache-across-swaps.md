@@ -32,8 +32,8 @@ Measured from the llama-cpp router log, 2026-11-25/26 (child log lines `load_mod
 
 | Model | Weight load (warm, from page cache) | First prompt after the load |
 |---|---|---|
-| groot-19b-a3b-iq3m-mtp-128k-think-coder | 3.5–3.8 s | 41,715–111,465 tokens, **22.9–84.2 s** |
-| qwen-3.6-35b-a3b-q4-mtp-128k-think-coder | 11.6–12.5 s | 6,733–8,027 tokens, 8.2–10.0 s |
+| groot-19b-a3b-iq3m-128k-think-coder | 3.5–3.8 s | 41,715–111,465 tokens, **22.9–84.2 s** |
+| qwen-3.6-35b-a3b-q4-128k-think-coder | 11.6–12.5 s | 6,733–8,027 tokens, 8.2–10.0 s |
 
 - 40 model loads in one 6-hour window (mostly groot ↔ qwen).
 - Weights are not the problem: `load-mode = mmap+mlock` and the page cache already make warm loads

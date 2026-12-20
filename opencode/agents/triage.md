@@ -1,7 +1,7 @@
 ---
 description: Writes work orders. Triages open issues (and plans, when asked) into prioritised work orders and keeps the triage index. Writes and commits only tracker records (work orders, issues, the triage index); never changes code. Run it with /triage. The auditor, not this agent, judges finished work.
 mode: primary
-model: cortex-llama-cpp/groot-19b-a3b-iq3m-mtp-128k-think-coder
+model: cortex-llama-cpp/groot-19b-a3b-iq3m-128k-think-coder
 permissions:
   - action: subagent
     resource: "*"

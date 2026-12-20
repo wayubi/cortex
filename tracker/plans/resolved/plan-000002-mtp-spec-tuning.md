@@ -1,4 +1,4 @@
-# Plan: Benchmark MTP spec-decoding params on qwen3.5-9b-mtp-16k
+# Plan: Benchmark MTP spec-decoding params on qwen3.5-9b-16k
 
 > **Historical — do not follow.** This first MTP tuning method forced output past EOS (`ignore_eos`) and graded
 > quality by reading it. Forced output loops, and looping inflates draft acceptance and t/s, so it ranked broken
@@ -6,7 +6,7 @@
 
 ## Goal
 
-Tune `spec-draft-n-max` and `spec-draft-p-min` (MTP speculative decoding) on `qwen3.5-9b-mtp-16k` (non-think, 16K ctx) to maximize decode t/s without degrading output quality. Baseline: `n-max = 2`, `p-min = 0.7`.
+Tune `spec-draft-n-max` and `spec-draft-p-min` (MTP speculative decoding) on `qwen3.5-9b-16k` (non-think, 16K ctx) to maximize decode t/s without degrading output quality. Baseline: `n-max = 2`, `p-min = 0.7`.
 
 ## Param semantics
 
@@ -39,7 +39,7 @@ Decode-heavy, real task (not filler — needed for both speed AND quality):
 
 ## Method per candidate
 
-1. Edit `[qwen3.5-9b-mtp-16k]` spec-draft params in `models.ini`.
+1. Edit `[qwen3.5-9b-16k]` spec-draft params in `models.ini`.
 2. `docker compose restart llama-cpp`; wait for `/v1/models` 200.
 3. Fire the benchmark request; watch `docker logs -f cortex-llama-cpp-1`.
 4. Record t/s + acceptance; save output for quality assessment.
@@ -56,6 +56,6 @@ New section "Tuning MTP speculative decoding" (parallel to the batch/ubatch sect
 
 ## Files touched
 
-- `llama-cpp/models.ini` — spec-draft params on `[qwen3.5-9b-mtp-16k]` (restored to tuned winner).
+- `llama-cpp/models.ini` — spec-draft params on `[qwen3.5-9b-16k]` (restored to tuned winner).
 - `AGENTS.md` — new MTP spec-decoding tuning section.
 - (plan moves to `archived/` when complete)

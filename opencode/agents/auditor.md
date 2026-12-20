@@ -1,7 +1,7 @@
 ---
 description: Audits a finished work order or issue. Runs its PASS CHECKLIST, checks the scope and every included issue's acceptance criteria, rules on the builder's questions and on claimed work-order defects. Accepts and commits the work, or returns it with findings. Give it only the work order's or issue's path; it reads everything else itself. Called by the engineer after the advisor and reviewer pass, or with /audit.
 mode: subagent
-model: cortex-llama-cpp/cyber-tiel-coder-35b-a3b-q4-mtp-128k-think-coder
+model: cortex-llama-cpp/cyber-tiel-coder-35b-a3b-q4-128k-think-coder
 permissions:
   - action: subagent
     resource: "*"

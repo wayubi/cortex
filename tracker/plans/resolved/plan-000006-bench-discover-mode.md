@@ -49,7 +49,7 @@ Derived from `llama-cpp/models.ini` on 2026-09-07. The implementing agent must n
 
 | Class | Examples | What matters for batch | MTP |
 |---|---|---|---|
-| Dense GPU-resident with MTP draft | gemma-4-12b, ornith-1.5-9b, qwen-3.5-9b-mtp | Draft compute buffer scales with `n_max × batch`; above a threshold the draft spills to CPU (decode drops 3 to 4x, CPU 270 to 1600%). Prefill curve is flat from ~512 up to a few thousand | yes |
+| Dense GPU-resident with MTP draft | gemma-4-12b, ornith-1.5-9b, qwen-3.5-9b | Draft compute buffer scales with `n_max × batch`; above a threshold the draft spills to CPU (decode drops 3 to 4x, CPU 270 to 1600%). Prefill curve is flat from ~512 up to a few thousand | yes |
 | MoE GPU-resident with MTP | gemma-4-26b-a4b, qwen-3.6-35b-a3b at ≤ 16K | Small ceilings (448 to 4096). Prefill may still be rising at the ceiling, so the ceiling *is* the optimum | yes |
 | MoE with experts on CPU | qwen-3.6-35b `override-tensor=exps=CPU` (128K/256K), gpt-oss-20b | Residency probe says CPU at every batch. Decode is batch-invariant. Only the prefill curve matters; it peaks low (~1.5 to 2K) | some |
 | MoE GPU-resident, no MTP, large ctx | glm-4.7-30b / 23b-reap at 64K to 198K | Ceilings 6 to 8K. Saturation at 198K is slow (200K-token prefill). No draft buffer, so residency rarely flips | no |
@@ -346,14 +346,14 @@ THOROUGH=0
 
 Work in this order; each step must pass its check before the next. Land each step as its own commit; the default stays on the old path until step 4 flips it, so a half-landed branch never changes what a normal run does.
 
-0. **§6.3 `mtpverify`, run as a premise test** (added after review Q1; criterion revised in §16.2 after the first run). Implement the subcommand, then run it on `gemma-4-12b-q4-qat-mtp-16k` and `qwen-3.5-9b-q4-mtp-16k` with request-level `temperature: 0`, `seed: 42`, `max_tokens: 1024`, `logprobs: true`, `top_logprobs: 10`, MTP off then on, same prompt. Find the first differing token, then apply the §16.2 margin test at that position. Pass criterion: the flipped token was a near-tie (gap under 0.25 nats in both runs' distributions) and the top-5 sets overlap in at least 4 tokens. The divergence index itself is not a criterion; with kernel-level drift of about 0.1 nats and several near-ties per 200 tokens, early divergence is expected. If either model diverges inside the first 200 tokens, stop and report before implementing §6: the fallback design is to keep a degeneracy gate but measured on natural-stop output with two samples per config and no single-sample confirm failures. The llama.cpp source is not in this repo (the Dockerfile clones master at build time); the acceptance rule lives in `common/sampling.cpp`, function `common_sampler_sample_and_accept_n`, for anyone who wants to read it.
-1. **§5 decode measurement + acceptance parse fix.** These are bug fixes and apply to `--thorough` too: thorough mode preserves the old *search*, not the old broken measurement. Check: `bench.sh mtp <one small MTP model, e.g. gemma-4-12b-q4-qat-mtp-16k>` with the *current* sweep prints a numeric `acc=` and `tokens=` on every line and no result has `finish_reason=length` unless the cap was hit. Also record the degeneracy of every clean run with the new `DECODE_PROMPT`: if clean structured output scores above 0.05, the metric is picking up section scaffolding, and the fix is to strip heading lines (lines starting with `#`) before the 8-gram count, not to raise the WARN threshold.
+0. **§6.3 `mtpverify`, run as a premise test** (added after review Q1; criterion revised in §16.2 after the first run). Implement the subcommand, then run it on `gemma-4-12b-q4-16k` and `qwen-3.5-9b-q4-16k` with request-level `temperature: 0`, `seed: 42`, `max_tokens: 1024`, `logprobs: true`, `top_logprobs: 10`, MTP off then on, same prompt. Find the first differing token, then apply the §16.2 margin test at that position. Pass criterion: the flipped token was a near-tie (gap under 0.25 nats in both runs' distributions) and the top-5 sets overlap in at least 4 tokens. The divergence index itself is not a criterion; with kernel-level drift of about 0.1 nats and several near-ties per 200 tokens, early divergence is expected. If either model diverges inside the first 200 tokens, stop and report before implementing §6: the fallback design is to keep a degeneracy gate but measured on natural-stop output with two samples per config and no single-sample confirm failures. The llama.cpp source is not in this repo (the Dockerfile clones master at build time); the acceptance rule lives in `common/sampling.cpp`, function `common_sampler_sample_and_accept_n`, for anyone who wants to read it.
+1. **§5 decode measurement + acceptance parse fix.** These are bug fixes and apply to `--thorough` too: thorough mode preserves the old *search*, not the old broken measurement. Check: `bench.sh mtp <one small MTP model, e.g. gemma-4-12b-q4-16k>` with the *current* sweep prints a numeric `acc=` and `tokens=` on every line and no result has `finish_reason=length` unless the cap was hit. Also record the degeneracy of every clean run with the new `DECODE_PROMPT`: if clean structured output scores above 0.05, the metric is picking up section scaffolding, and the fix is to strip heading lines (lines starting with `#`) before the 8-gram count, not to raise the WARN threshold.
 2. **§4 `cmd_bisect_discover` behind a temporary env `BENCH_DISCOVER=1`.** Check on three models, one per class, counting `Restarting llama-cpp` lines in the log:
    - `lfm-2.5-8b-a1b-q4-4k-think` (small ctx, non-MTP): ≤ 7 restarts, saturation PASS, pick ≤ 4096.
-   - `gemma-4-12b-q4-qat-mtp-16k` (dense MTP): ≤ 11 restarts, pick GPU-resident, saturation and long-decode PASS. Pick expected in the 512 to 2048 band (current value 1408).
+   - `gemma-4-12b-q4-16k` (dense MTP): ≤ 11 restarts, pick GPU-resident, saturation and long-decode PASS. Pick expected in the 512 to 2048 band (current value 1408).
    - `gpt-oss-20b-a4b-q4-64k-think-low` (CPU-compute): MODE=CPU detected at rung 256, no residency probes after rung 256, ≤ 9 restarts, pick expected near 2048 (current 2112).
-   Then `ornith-1.5-9b-q4-mtp-64k-think` for a direct comparison with the 16:45 log: ≤ 11 restarts, ≤ 20 min, pick in the 512 to 2048 band, confirm PASS.
-3. **§6 `cmd_mtp_discover` and §6.4 status plumbing.** Check on `gemma-4-12b-q4-qat-mtp-16k` (n_max is known to matter here: expected winner 4 or 5) and on `qwen-3.5-9b-q4-mtp-16k` (expected winner 2, sweep should stop after measuring 3). ≤ 8 runs each, no run rejected for degeneracy, summary shows `accept_rate` and `mean_draft_len`. Then force a failure (temporarily set `MIN_DECODE_TOKENS=999999` so every sample is SHORT) and run `bench.sh all <model>`: the ini must be back at its pre-run `n_max`/`p_min`, the JSON must show `tuning_status: failed` and `tuned_n_max: null`, the verdict table must show `mtp FAIL`, and with `--strict` the bench step must be `SKIPPED (mtp failed)`. Run one sibling with inherit on and confirm its `spec-draft-*` lines did not change.
+   Then `ornith-1.5-9b-q4-64k-think` for a direct comparison with the 16:45 log: ≤ 11 restarts, ≤ 20 min, pick in the 512 to 2048 band, confirm PASS.
+3. **§6 `cmd_mtp_discover` and §6.4 status plumbing.** Check on `gemma-4-12b-q4-16k` (n_max is known to matter here: expected winner 4 or 5) and on `qwen-3.5-9b-q4-16k` (expected winner 2, sweep should stop after measuring 3). ≤ 8 runs each, no run rejected for degeneracy, summary shows `accept_rate` and `mean_draft_len`. Then force a failure (temporarily set `MIN_DECODE_TOKENS=999999` so every sample is SHORT) and run `bench.sh all <model>`: the ini must be back at its pre-run `n_max`/`p_min`, the JSON must show `tuning_status: failed` and `tuned_n_max: null`, the verdict table must show `mtp FAIL`, and with `--strict` the bench step must be `SKIPPED (mtp failed)`. Run one sibling with inherit on and confirm its `spec-draft-*` lines did not change.
 4. **§7 flag wiring**, remove the temporary env, default = discover. Check: `bench.sh --thorough bisect <model>` reproduces the old log structure (`GPU SATURATION SWEEP`, `Golden:` lines).
 5. **§4.5 JSON fields + §10 docs.**
 6. **§8 sibling seeding** (optional).
@@ -374,7 +374,7 @@ General checks at every step: `bash -n tools/bench.sh` clean; every acceptance r
 
 These were raised during a code review of the plan. The reviewing agent did **not** adopt any premise; the questions are technical / design clarifications. None of the plan's safety-gate changes are questioned.
 
-**Q1 (§6.3 as step 0 — premise test).** `mtpverify` does not exist yet and is a state-changing run. To empirically test whether `n_max` / `p_min` change output *before* committing to §6's "remove all quality gates," implement `mtpverify` first and run it on `gemma-4-12b-q4-qat-mtp-16k` and `qwen-3.5-9b-q4-mtp-16k`. If it shows divergence within the first ~200 tokens, §6's removal of quality gates is unsafe and needs a fallback plan that retains a placement + degeneracy gate. Should this be an explicit gating step 0 in §11?
+**Q1 (§6.3 as step 0 — premise test).** `mtpverify` does not exist yet and is a state-changing run. To empirically test whether `n_max` / `p_min` change output *before* committing to §6's "remove all quality gates," implement `mtpverify` first and run it on `gemma-4-12b-q4-16k` and `qwen-3.5-9b-q4-16k`. If it shows divergence within the first ~200 tokens, §6's removal of quality gates is unsafe and needs a fallback plan that retains a placement + degeneracy gate. Should this be an explicit gating step 0 in §11?
 
 **Q2 (§5 prompt ↔ degeneracy tension).** `DECODE_PROMPT` is a structured "twelve eras, heading + 250 words each, in order" prompt. Structured / enumerated output may legitimately raise the 8-gram degeneracy ratio (repeated heading / transition patterns) even on clean generation, causing `WARN > 0.15` false positives. But a non-repetitive prompt tends to stop short, conflicting with the ≥1500-token natural-stop goal. Should degeneracy be measured on a separate, non-enumerative prompt, or is the structured prompt's diagnostic threshold expected to tolerate structural repetition?
 
@@ -432,13 +432,13 @@ Side effect found: `del_key` + `set_key` repositions the `spec-type` line within
 
 Both runs: temperature 0, seed 42, max_tokens 1024, logprobs on. OOM = 0 both runs, both models.
 
-**gemma-4-12b-q4-qat-mtp-16k** (spec-draft-n-max=4, p_min=0.6, batch 1408):
+**gemma-4-12b-q4-16k** (spec-draft-n-max=4, p_min=0.6, batch 1408):
 - decode: off 36.1 t/s, on 72.9 t/s
 - **first differing token index = 58**
 - OFF: `...The evolution of computing is characterized by a transition...`
 - ON:  `...The history of computing is characterized by a transition...`
 
-**qwen-3.5-9b-q4-mtp-16k** (spec-draft-n-max=2, p_min=0.7, batch 2048):
+**qwen-3.5-9b-q4-16k** (spec-draft-n-max=2, p_min=0.7, batch 2048):
 - decode: off 44.6 t/s, on 53.1 t/s
 - **first differing token index = 34**
 - OFF: `...from Mechanical Origins to Quantum Frontiers...`
@@ -499,7 +499,7 @@ Print `d`, both gaps, overlap, drift, both decode speeds and OOM counts. A FAIL 
 
 ### 16.3 Next steps
 
-1. Re-run `mtpverify` with the §16.2 criterion on `gemma-4-12b-q4-qat-mtp-16k` and `qwen-3.5-9b-q4-mtp-16k`. Expected: PASS on both, with gaps under 0.1. If either FAILS, stop again and report the token, both gaps and the overlap; that would be real evidence and would trigger the Q1 fallback.
+1. Re-run `mtpverify` with the §16.2 criterion on `gemma-4-12b-q4-16k` and `qwen-3.5-9b-q4-16k`. Expected: PASS on both, with gaps under 0.1. If either FAILS, stop again and report the token, both gaps and the overlap; that would be real evidence and would trigger the Q1 fallback.
 2. On PASS, proceed with §6 as written: no degeneracy gate, placement as the only hard gate, degeneracy logged as a WARN diagnostic. The §6.4 status plumbing is independent of the premise and should proceed regardless.
 3. Steps 1, 2, 4, 5, 6 of §11 were never blocked and can run in parallel with the above.
 
@@ -530,7 +530,7 @@ Status: **the §16.4 code fixes are applied; re-running `mtpverify` exposed a bl
 
 ### 17.2 The blocker: llama.cpp emits `top_logprobs` only at draft-re-sampled positions under MTP
 
-Re-ran `mtpverify` on `gemma-4-12b-q4-qat-mtp-16k` (temperature 0, seed 42, max_tokens 1024, top_logprobs 10). The run completed and `spec-type` was restored, but the comparison cannot be evaluated under the §16.2 rule:
+Re-ran `mtpverify` on `gemma-4-12b-q4-16k` (temperature 0, seed 42, max_tokens 1024, top_logprobs 10). The run completed and `spec-type` was restored, but the comparison cannot be evaluated under the §16.2 rule:
 
 - **MTP-off run:** all 1024 token positions carry `top_logprobs`.
 - **MTP-on run:** only a sparse subset carry `top_logprobs` — for gemma, populated indices were `{0, 41, 42, 95, 118, 131, 139, 179, ...}` (39 of 1024). These are exactly the positions where the target model performed a **real sample decision** (a draft was rejected / re-verified). Positions where a speculative draft token was **accepted** have empty `top_logprobs`.
@@ -596,8 +596,8 @@ Applied to the files already on disk (no re-run needed):
 
 | model | `d` | OFF chose | ON chose | ON-chosen rank in OFF | gap_off | verdict |
 |---|---|---|---|---|---|---|
-| qwen-3.5-9b-q4-mtp-16k | 34 | ` Origins` −0.845 | ` Roots` −0.900 | 2 | 0.055 | PASS |
-| gemma-4-12b-q4-qat-mtp-16k | 58 | ` evolution` −0.650 | ` history` −0.747 | 2 | 0.097 | PASS |
+| qwen-3.5-9b-q4-16k | 34 | ` Origins` −0.845 | ` Roots` −0.900 | 2 | 0.055 | PASS |
+| gemma-4-12b-q4-16k | 58 | ` evolution` −0.650 | ` history` −0.747 | 2 | 0.097 | PASS |
 
 For scale, the gemma OFF run has 11 positions in its first 200 tokens where the top two candidates sit within 0.25 nats; the qwen OFF run has 4 within 0.1 nats. Early divergence between any two graph shapes is the expected outcome, which is why the original 200-token rule was wrong.
 
@@ -624,7 +624,7 @@ For scale, the gemma OFF run has 11 positions in its first 200 tokens where the 
 
 | Step | Commit(s) | State |
 |---|---|---|
-| A — `mtpverify` §18.4 cleanup | `34750dd` | Done. OFF-only gate; both `gemma-4-12b-q4-qat-mtp-16k` and `qwen-3.5-9b-q4-mtp-16k` PASS end-to-end (gemma d=58 gap_off 0.097; qwen d=34 gap_off 0.055), matching §18.3. |
+| A — `mtpverify` §18.4 cleanup | `34750dd` | Done. OFF-only gate; both `gemma-4-12b-q4-16k` and `qwen-3.5-9b-q4-16k` PASS end-to-end (gemma d=58 gap_off 0.097; qwen d=34 gap_off 0.055), matching §18.3. |
 | B — §5 decode measurement + `acc==` | `287c384`, `fb759ba` | Done. `decode_sample` natural-stop (no `ignore_eos`), heading-strip degeneracy, SHORT retry with `DECODE_PROMPT_LONG`; `acc==` parse fixed (`$3`→`$4`); `run_decode_test` now a wrapper. Verified by a full `mtp gemma` sweep: numeric `acc=` and `tokens=` on every line, degeneracy 0.0 throughout (no loop inflation), Phases 1/2/3 PASS. |
 | C — §4 `cmd_bisect_discover` | `0aec580` | Code done behind `BENCH_DISCOVER=1`. New `cmd_bisect_discover`, `cmd_bisect_thorough` (old body), `cmd_bisect_test_batch` (shared), `prefill_probe_sized`. Dispatcher routes a numeric test-batch → shared helper; else `BENCH_DISCOVER=1` → discover, else thorough. `bash -n` clean. |
 
@@ -654,7 +654,7 @@ Per §12, `saturation_test` is out of scope to modify, so the implementer stoppe
 ### 19.4 Questions for the author
 
 1. **Is the `saturation_test` tiny-ctx failure known / expected, and is it in scope to fix?** It blocks the §11 step-2 acceptance model `lfm-2.5-8b-a1b-q4-4k-think`. If it is a real bug, who fixes it — the implementer (requires waiving §12) or the author? If it is expected (4K-ctx models should not be run through the 99%-ctx saturation confirm), how should the acceptance check proceed?
-2. **Suggested next validation** if the lfm-4K blocker stands: run discover on a normal-size model where saturation is known to work (`gemma-4-12b-q4-qat-mtp-16k` or `ornith-1.5-9b-q4-mtp-64k-think`) to validate the full discover confirm path end-to-end. Confirm that is acceptable in place of the lfm-4K acceptance.
+2. **Suggested next validation** if the lfm-4K blocker stands: run discover on a normal-size model where saturation is known to work (`gemma-4-12b-q4-16k` or `ornith-1.5-9b-q4-64k-think`) to validate the full discover confirm path end-to-end. Confirm that is acceptable in place of the lfm-4K acceptance.
 3. **Any review of `cmd_bisect_discover` / `cmd_bisect_thorough` / `cmd_bisect_test_batch` / `prefill_probe_sized`** (commit `0aec580`) before the implementer proceeds to Step D (`cmd_mtp_discover` + §6.4 status plumbing)?
 
 ---
@@ -682,7 +682,7 @@ Diagnosis, verified by reproduction rather than by reading the log:
 
 ### 20.2 Q2 — acceptance models
 
-Keep `lfm-2.5-8b-a1b-q4-4k-think` as the first acceptance model once §20.1 is in; it is the fastest to iterate and it is the only one that exercises the small-context clamps (`PROBE_TOKENS = 3072`, the `single-ubatch` label at rungs 4096 and above, `MAX_TOK` in `decode_sample`). Then run the other two named in §11 step 2 (`gemma-4-12b-q4-qat-mtp-16k` for a dense MTP head, `gpt-oss-20b-a4b-q4-64k-think-low` for the CPU-compute path) and finally `ornith-1.5-9b-q4-mtp-64k-think` for the direct comparison with the 16:45 log. Substituting gemma for lfm is not acceptable; it would leave the small-ctx path untested.
+Keep `lfm-2.5-8b-a1b-q4-4k-think` as the first acceptance model once §20.1 is in; it is the fastest to iterate and it is the only one that exercises the small-context clamps (`PROBE_TOKENS = 3072`, the `single-ubatch` label at rungs 4096 and above, `MAX_TOK` in `decode_sample`). Then run the other two named in §11 step 2 (`gemma-4-12b-q4-16k` for a dense MTP head, `gpt-oss-20b-a4b-q4-64k-think-low` for the CPU-compute path) and finally `ornith-1.5-9b-q4-64k-think` for the direct comparison with the 16:45 log. Substituting gemma for lfm is not acceptable; it would leave the small-ctx path untested.
 
 The lfm ladder result itself is sound: 256=4611, 512=5085, 1024=5789, 2048=5627, 4096=5841 t/s; best 5841, 3% threshold 5666, smallest rung above it is 1024. That equals the value already committed for this model, which is the right kind of sanity check.
 
@@ -709,9 +709,9 @@ The §20.1 fix (commit `7de6697`) and the §20.3 review findings (commit `8b8342
 | Model | class | discover result | vs committed | budget |
 |---|---|---|---|---|
 | `lfm-2.5-8b-a1b-q4-4k-think` | small-ctx non-MTP | mode=GPU, pick=1024–2048 (flat peak, run-noise), saturation+long-decode PASS | committed 1024 | ≤7 restarts, pick ≤4096 |
-| `gemma-4-12b-q4-qat-mtp-16k` | dense MTP | mode=GPU, pick=512, ladder best 1175@1024, confirm PASS, decode 54.4 @pick vs 55.2 @256 | committed 1408 | pick in 512–2048 |
+| `gemma-4-12b-q4-16k` | dense MTP | mode=GPU, pick=512, ladder best 1175@1024, confirm PASS, decode 54.4 @pick vs 55.2 @256 | committed 1408 | pick in 512–2048 |
 | `gpt-oss-20b-a4b-q4-64k-think-low` | CPU-compute | mode=CPU detected at rung 256, only 2 residency probes, pick=2048 (peak 2549@2048), confirm PASS | committed 2112 | ≤9 restarts, pick ≈2048 |
-| `ornith-1.5-9b-q4-mtp-64k-think` | dense MTP, 16:45 comparison | mode=GPU, pick=512, ladder best 1515@1024, confirm PASS, decode 43.1 @pick vs 44.1 @256, **7 restarts** | committed 8192 (thorough 16:45: 37 restarts / 52 min) | ≤11 restarts, ≤20 min |
+| `ornith-1.5-9b-q4-64k-think` | dense MTP, 16:45 comparison | mode=GPU, pick=512, ladder best 1515@1024, confirm PASS, decode 43.1 @pick vs 44.1 @256, **7 restarts** | committed 8192 (thorough 16:45: 37 restarts / 52 min) | ≤11 restarts, ≤20 min |
 
 **Observations for the author:**
 - The direct-invocation bug class (§20.1) is fixed: `bisect <model> <batch>` and `BENCH_DISCOVER=1 bisect <model>` both now reach `=== DONE ===` with exit 0.
@@ -735,7 +735,7 @@ Step C is complete. Proceeding to Step D (`cmd_mtp_discover` + §6.4 status plum
 
 ### Step D acceptance (live)
 
-- **Discover mtp on `gemma-4-12b-q4-qat-mtp-16k`** (`BENCH_DISCOVER=1`): 8 decode runs, no degeneracy rejection, numeric acc= / tokens= on every sample, degeneracy 0.0, winners applied, `/tmp/mtp_status_*.json` → `status:ok, tuned_n_max:2, tuned_p_min:0.7`.
+- **Discover mtp on `gemma-4-12b-q4-16k`** (`BENCH_DISCOVER=1`): 8 decode runs, no degeneracy rejection, numeric acc= / tokens= on every sample, degeneracy 0.0, winners applied, `/tmp/mtp_status_*.json` → `status:ok, tuned_n_max:2, tuned_p_min:0.7`.
 - **Forced-short** (`MIN_DECODE_TOKENS=999999`): tuner logs "No valid n_max candidate", restores the ini (n_max=4/p_min=0.6), status file → `status:failed, tuned_n_max:null`, dispatch prints "mtp tuning FAILED". The `run_ph1` empty-field bash error was fixed and re-verified clean.
 
 ### Overall refactor state
@@ -837,7 +837,7 @@ Working tree and `models.ini` clean; `bash -n` clean. Required fixes (#1, #2) ve
 
 | Item | How verified |
 |---|---|
-| §23.2 #1 `cmd_bench` natural stop | The two runs cited in §24 (22:39, 22:41) predate the fix commit `5b762e2` at 22:43, and the gemma JSON on disk was still the 11:29 record, so the fix was unverified. I ran `bench.sh --no-inherit bench gemma-4-12b-q4-qat-mtp-16k` at 06:36 today: `finish_reason: stop`, 2961 completion tokens, degeneracy 0.0, `JSON written`. Decode 55.7 t/s against 95.7 t/s in the old loop-inflated record, which is the size of the error the plan set out to remove. The JSON was then restored with `git checkout` to keep the tree at the committed state; the full re-benchmark will regenerate it |
+| §23.2 #1 `cmd_bench` natural stop | The two runs cited in §24 (22:39, 22:41) predate the fix commit `5b762e2` at 22:43, and the gemma JSON on disk was still the 11:29 record, so the fix was unverified. I ran `bench.sh --no-inherit bench gemma-4-12b-q4-16k` at 06:36 today: `finish_reason: stop`, 2961 completion tokens, degeneracy 0.0, `JSON written`. Decode 55.7 t/s against 95.7 t/s in the old loop-inflated record, which is the size of the error the plan set out to remove. The JSON was then restored with `git checkout` to keep the tree at the committed state; the full re-benchmark will regenerate it |
 | §23.2 #2 `run_ph1` capture | 22:27 and 23:10 MTP runs log `n_max=N: PASS (t/s, tokens, GPU)` for every candidate |
 | §23.3 #3 `written_at`, fresh `not_run` from `mtpcheck` | In the diff; `tuning_written_at` present in the JSON I generated |
 | §23.3 #4 residency `stream: true` | In the diff. Only lfm ran afterwards, so the time saving on slow-decode models is not yet measured; check that `prefill-sized: still running (30x2s)` no longer appears on the next ornith or gemma ladder |
@@ -886,7 +886,7 @@ All three required (§25.4) and the recommended/cosmetic §25 items are implemen
 | #5 cmd_bench fail loudly | `f129b96` | `=== RESULTS ===` figures are appended to the log file as well as stdout; after the JSON write, verify the file exists, is non-empty, and is newer than the run start, else `return 1` (no false `=== DONE ===`). |
 | #6 cosmetic | `f129b96` | `acc=` prints `n/a` on non-MTP; `n_max_loaded`/`p_min_loaded` coerced to int/float to match `configured_n_max`/`configured_p_min`. Verified on a fresh gemma bench: `n_max_loaded: 4` (int) == `configured_n_max: 4`. |
 
-Verified: a fresh `--no-inherit bench gemma-4-12b-q4-qat-mtp-16k` completes with
+Verified: a fresh `--no-inherit bench gemma-4-12b-q4-16k` completes with
 natural-stop decode (finish=stop, 3037 tokens, deg 0.0, 52.9 t/s) and the type
 consistency is confirmed. models.ini and the gemma JSON were restored to their
 committed state after the run.
@@ -1004,7 +1004,7 @@ The MTP tuner switches p_min away from 0.7 when one sample beats the reference b
 
 ### 30.4 Acceptance for A–C and E
 
-Re-run `bench.sh --no-inherit --strict all` on the four lfm models and on `gemma-4-12b-q4-qat-mtp-16k`. Expect: lfm bisect ≤ 5 min each with residency logged once per model; gemma ladder with no `AMBIGUOUS` verdicts and no 80 s residency windows; picks equal to the best-measured point including refinement (lfm 8K/16K/32K within one refinement step of the previous 2112/2176/3008). Add one ceiling-edge model: `qwen-3.5-9b-q4-mtp-256k` (previous pick 448 between rungs 256 and 512; see §34.2) must resolve its edge to 64 and land within 64 of a value that passes saturation. No change to the ornith-class budget except the AMBIGUOUS saving.
+Re-run `bench.sh --no-inherit --strict all` on the four lfm models and on `gemma-4-12b-q4-16k`. Expect: lfm bisect ≤ 5 min each with residency logged once per model; gemma ladder with no `AMBIGUOUS` verdicts and no 80 s residency windows; picks equal to the best-measured point including refinement (lfm 8K/16K/32K within one refinement step of the previous 2112/2176/3008). Add one ceiling-edge model: `qwen-3.5-9b-q4-256k` (previous pick 448 between rungs 256 and 512; see §34.2) must resolve its edge to 64 and land within 64 of a value that passes saturation. No change to the ornith-class budget except the AMBIGUOUS saving.
 
 ---
 
@@ -1078,7 +1078,7 @@ Awaiting author review of the §30 acceptance run (below) and of §31.1.
 
 ### 32.3 Acceptance after the two fixes
 
-Re-run the lfm family and `gpt-oss-20b-a4b-q4-64k-think-low` (interior peak, CPU mode): expect `REFINE` points in the JSON ladder for 8K, 16K, 32K and gpt-oss, picks within one refinement step of 2112, 2176, 3008 and 2112, and no refinement on 4K if its best rung is already at the cap. Then `qwen-3.5-9b-q4-mtp-256k` for the ceiling edge (GPU 9B whose 256K KV cache leaves a memory ceiling between 256 and 512; expect resolution to 64 near the committed 448) and one gemma ladder for Change B. (Corrected in §34.2: the 35B and 26B MoE models are CPU-compute on this GPU and have no such edge.)
+Re-run the lfm family and `gpt-oss-20b-a4b-q4-64k-think-low` (interior peak, CPU mode): expect `REFINE` points in the JSON ladder for 8K, 16K, 32K and gpt-oss, picks within one refinement step of 2112, 2176, 3008 and 2112, and no refinement on 4K if its best rung is already at the cap. Then `qwen-3.5-9b-q4-256k` for the ceiling edge (GPU 9B whose 256K KV cache leaves a memory ceiling between 256 and 512; expect resolution to 64 near the committed 448) and one gemma ladder for Change B. (Corrected in §34.2: the 35B and 26B MoE models are CPU-compute on this GPU and have no such edge.)
 
 ---
 
@@ -1112,7 +1112,7 @@ speed confirmed (residency once per model).
 1536 (2433.73) within noise — kept 2048. Previous 2112; equivalent within
 measurement. (Refinement previously did not run for CPU models; now it does.)
 
-**gemma-4-12b-q4-qat-mtp-16k** bisect (Change B): **zero AMBIGUOUS verdicts** and
+**gemma-4-12b-q4-16k** bisect (Change B): **zero AMBIGUOUS verdicts** and
 **zero 80s residency windows** — every rung classified GPU (cpu 97-106%) with the
 early-kill firing (GPU_CPU_MAX=150). Interior refinement worked: ladder best 1024
 (1172) → refined 1536 (1178.45) → adopted as pick → saturation + long-decode
@@ -1120,7 +1120,7 @@ PASS at 1536.
 
 ### 33.3 Finding: the qwen-3.6-35b ceiling-edge premise does not match the model
 
-§30.4 named `qwen-3.6-35b-a3b-q4-mtp-64k` for a ceiling edge resolving to 64
+§30.4 named `qwen-3.6-35b-a3b-q4-64k` for a ceiling edge resolving to 64
 between 256 and 512. In practice this 35B MoE is **CPU-compute** at every ctx
 (64k and even 4k), with a high ceiling (~8192) or a cap-limited one — it is not
 the small-ceiling GPU MoE the 448-between-256/512 example describes. The
@@ -1129,7 +1129,7 @@ ceiling-edge-to-64 path is exercised whenever a GPU model's best PASS rung is it
 top measured point with an OOM/SPILL above (verified by the rule-2 code path);
 but the specific 448-to-64 case was not reproduced on qwen-3.6-35b because that
 model does not have a 256-512 GPU ceiling. Recommend fable confirm the intended
-ceiling-edge acceptance model (gemma-4-26b-a4b-mtp-8k hit an unhandled silent
+ceiling-edge acceptance model (gemma-4-26b-a4b-8k hit an unhandled silent
 exit at the 8192 OOM during an exploratory bisect — separate issue worth a look).
 
 ### 33.4 Note
@@ -1156,12 +1156,12 @@ figures) or defer to a full clean run is for the user.
 | The §30.2 regression | Bench prefill at the new 2048 picks against the previous records: 8K 6902 vs 6907 at 2112; 16K 7034 vs 7112 at 2176 (−1.1%); 32K 6634 vs 6675 at 3008 (−0.6%). All within noise; the −4% on 16K is gone |
 | stdout-pollution and adoption fixes found during acceptance | Correct; the adoption rule now matches Change C (pick = best measured, noise gates only continued search) |
 
-One positive worth recording: `qwen-3.6-35b-a3b-q4-mtp-64k` moved from the committed 448 to 8192 with saturation and long-decode passing. Its ladder shows 448 sat on the steep part of the CPU-compute prefill curve (256 → 364 t/s, 512 → 561 t/s) while 8192 measures 1301 t/s, roughly 2.5x.
+One positive worth recording: `qwen-3.6-35b-a3b-q4-64k` moved from the committed 448 to 8192 with saturation and long-decode passing. Its ladder shows 448 sat on the steep part of the CPU-compute prefill curve (256 → 364 t/s, 512 → 561 t/s) while 8192 measures 1301 t/s, roughly 2.5x.
 
 ### 34.2 Required
 
-1. **The gemma-26b "silent exit" is errexit on a plain-statement probe call, the same class as §20.1.** The 10:08 log ends at the 8192 rung with the OOM marker and nothing after it. In `cmd_bisect_discover` the ladder calls `tiny_probe` as a bare statement and reads `$?` on the next line; under direct `bench.sh bisect` invocation `set -e` is live, so a rung that OOMs (return 1) terminates the shell before the OOM handling runs. The suite masks it because `if ( cmd_bisect )` disables errexit. Reproduction: `bash -euo pipefail -c 'f(){ return 1; }; g(){ f; local RC=$?; echo after; }; g'` exits 1 before `after`; `f || RC=$?` does not. Sites: `tiny_probe` in the ladder and in `discover_measure_candidate`, `saturation_test "$CTX"` and `long_decode_check` in the confirm loop (four in discover), the same three in `cmd_bisect_test_batch`, and the same pattern throughout `cmd_bisect_thorough`. Fix every one with `RC=0; fn || RC=$?`. Acceptance: a **direct** `bench.sh bisect gemma-4-26b-a4b-q4-qat-mtp-8k` must log `OOM at 8192 (tiny probe / load)`, finish the ladder, and reach `=== DONE ===`. Add "one direct-invocation run that hits an OOM rung" to the standing checks in §11, since this is the second time the suite wrapper has hidden a direct-path crash.
-2. **Ceiling-edge acceptance model.** §33.3 is right: `qwen-3.6-35b-a3b` is CPU-compute at every context (a 35B Q4 cannot be resident on 12 GB) and `gemma-4-26b-a4b` records `placement: CPU` at 13.3 GB, so neither has a GPU memory ceiling between two rungs. The GPU small-ceiling case in this catalogue is the 9B MTP models at 256K, where the KV cache consumes the VRAM: `qwen-3.5-9b-q4-mtp-256k` (committed 448) and `ornith-1.5-9b-q4-mtp-256k-think` (committed 960). Replace the §30.4 edge model with `qwen-3.5-9b-q4-mtp-256k`: expect 256 PASS, 512 OOM or SPILL, bisection to 64 between them, a pick near 448, saturation PASS at 99% of 256K.
+1. **The gemma-26b "silent exit" is errexit on a plain-statement probe call, the same class as §20.1.** The 10:08 log ends at the 8192 rung with the OOM marker and nothing after it. In `cmd_bisect_discover` the ladder calls `tiny_probe` as a bare statement and reads `$?` on the next line; under direct `bench.sh bisect` invocation `set -e` is live, so a rung that OOMs (return 1) terminates the shell before the OOM handling runs. The suite masks it because `if ( cmd_bisect )` disables errexit. Reproduction: `bash -euo pipefail -c 'f(){ return 1; }; g(){ f; local RC=$?; echo after; }; g'` exits 1 before `after`; `f || RC=$?` does not. Sites: `tiny_probe` in the ladder and in `discover_measure_candidate`, `saturation_test "$CTX"` and `long_decode_check` in the confirm loop (four in discover), the same three in `cmd_bisect_test_batch`, and the same pattern throughout `cmd_bisect_thorough`. Fix every one with `RC=0; fn || RC=$?`. Acceptance: a **direct** `bench.sh bisect gemma-4-26b-a4b-q4-8k` must log `OOM at 8192 (tiny probe / load)`, finish the ladder, and reach `=== DONE ===`. Add "one direct-invocation run that hits an OOM rung" to the standing checks in §11, since this is the second time the suite wrapper has hidden a direct-path crash.
+2. **Ceiling-edge acceptance model.** §33.3 is right: `qwen-3.6-35b-a3b` is CPU-compute at every context (a 35B Q4 cannot be resident on 12 GB) and `gemma-4-26b-a4b` records `placement: CPU` at 13.3 GB, so neither has a GPU memory ceiling between two rungs. The GPU small-ceiling case in this catalogue is the 9B MTP models at 256K, where the KV cache consumes the VRAM: `qwen-3.5-9b-q4-256k` (committed 448) and `ornith-1.5-9b-q4-256k-think` (committed 960). Replace the §30.4 edge model with `qwen-3.5-9b-q4-256k`: expect 256 PASS, 512 OOM or SPILL, bisection to 64 between them, a pick near 448, saturation PASS at 99% of 256K.
 
 ### 34.3 Notes, not blocking
 
@@ -1187,7 +1187,7 @@ confirm `saturation_test` + `long_decode_check`), `cmd_bisect_test_batch`, and
 `cmd_bisect_thorough` (ceiling_probe, refine-bisect, final confirm, post-sweep
 long-decode).
 
-Verified with a DIRECT `bench.sh bisect gemma-4-26b-a4b-q4-qat-mtp-8k`: it now
+Verified with a DIRECT `bench.sh bisect gemma-4-26b-a4b-q4-8k`: it now
 logs `OOM at 8192 (tiny probe / load)`, finishes the ladder (ceiling 4096 PASS /
 8192 OOM), refines pick 2048 → 3072 (adopted, 1766.89 t/s), saturation + long-
 decode PASS at 3072, `=== DONE ===`, exit 0. Previously it exited 1 silently at
@@ -1195,7 +1195,7 @@ the OOM.
 
 ### §34.2#2 — ceiling-edge acceptance model (commit `e7a66dd` by author; verified here)
 
-Ran `qwen-3.5-9b-q4-mtp-256k` bisect. Result: mode=GPU; ladder 256 PASS (1455),
+Ran `qwen-3.5-9b-q4-256k` bisect. Result: mode=GPU; ladder 256 PASS (1455),
 512 PASS (1509), 1024 SPILL (KV cache fills VRAM at 256k). Ceiling-edge rule
 bisected between 512 and 1024: tested 768, then 640, then 704, resolving to
 **640** (1525 t/s, a 64-granularity point). **Pick=640**, saturation PASS at 99%
@@ -1218,8 +1218,8 @@ Ready for sign-off and the catalogue re-benchmark (family heads with
 
 | Item | Evidence |
 |---|---|
-| Errexit on bare probe calls | Every `fn; RC=$?` in the discover path, the test-batch helper and the thorough path is now `RC=0; fn || RC=$?`. Direct `bench.sh bisect gemma-4-26b-a4b-q4-qat-mtp-8k` (10:51): logs `OOM at 8192 (tiny probe / load)`, finishes the ladder, refines 2048 → 3072 (+4.7%, above the noise gate, adopted), saturation and long-decode PASS at 3072, `=== DONE ===`. The same run exited silently at the OOM two hours earlier |
-| Ceiling-edge resolution | `qwen-3.5-9b-q4-mtp-256k` (10:59): 256 PASS, 512 PASS, 1024 SPILL; edge bisect 768 fail → 640 pass → 704 fail; stop at the 64 gap; pick 640 against the committed 448; saturation PASS at 99% of 256K (259,523 prompt tokens), long-decode PASS. This is the 64-token resolution the user asked for, delivered where it is memory-limited and real, in three restarts |
+| Errexit on bare probe calls | Every `fn; RC=$?` in the discover path, the test-batch helper and the thorough path is now `RC=0; fn || RC=$?`. Direct `bench.sh bisect gemma-4-26b-a4b-q4-8k` (10:51): logs `OOM at 8192 (tiny probe / load)`, finishes the ladder, refines 2048 → 3072 (+4.7%, above the noise gate, adopted), saturation and long-decode PASS at 3072, `=== DONE ===`. The same run exited silently at the OOM two hours earlier |
+| Ceiling-edge resolution | `qwen-3.5-9b-q4-256k` (10:59): 256 PASS, 512 PASS, 1024 SPILL; edge bisect 768 fail → 640 pass → 704 fail; stop at the 64 gap; pick 640 against the committed 448; saturation PASS at 99% of 256K (259,523 prompt tokens), long-decode PASS. This is the 64-token resolution the user asked for, delivered where it is memory-limited and real, in three restarts |
 
 Two bare `saturation_test "$CTX" >&2` calls remain, at the confirm loops of `cpu_saturation_sweep` and `gpu_saturation_sweep`, each followed by a `$?` read. Both functions are thorough-only. Convert them the same way when the file is next touched; they do not affect the default path.
 
@@ -1374,7 +1374,7 @@ Same six models as §38. Add to the checks: the `discover` block in each JSON li
 
 **Note on the picks.** Warm measurement changed the shape of the curve: 512 gained 10% and everything from 1024 to 2048 sits within 2%. The 64-token pick will move between runs inside that plateau (1152 at 12:33, 1664 at 12:50). Both are correct answers to the question as posed; the bench prefill at 75% of context will not distinguish them.
 
-**Remaining acceptance runs double as the first catalogue heads.** Run `gpt-oss-20b-a4b-q4-64k-think-low` (CPU-compute, slow probes), `gemma-4-12b-q4-qat-mtp-16k` (MTP, residency policy inside a bracket) and `qwen-3.5-9b-q4-mtp-256k` (ceiling edge) with `--no-inherit --strict`, and check in their logs: `warm-up done` on every point, no `residency:` line inside a PASS/PASS bracket, `placement: GPU|CPU` in the record, the `discover` block complete. Then the rest of the catalogue: family heads first, siblings inherit. `models.ini` was restored to the committed state after the author's runs.
+**Remaining acceptance runs double as the first catalogue heads.** Run `gpt-oss-20b-a4b-q4-64k-think-low` (CPU-compute, slow probes), `gemma-4-12b-q4-16k` (MTP, residency policy inside a bracket) and `qwen-3.5-9b-q4-256k` (ceiling edge) with `--no-inherit --strict`, and check in their logs: `warm-up done` on every point, no `residency:` line inside a PASS/PASS bracket, `placement: GPU|CPU` in the record, the `discover` block complete. Then the rest of the catalogue: family heads first, siblings inherit. `models.ini` was restored to the committed state after the author's runs.
 
 ---
 
@@ -1436,7 +1436,7 @@ Measured costs on this model for the record: `off` 3.7 min, `coarse` 4.6 min, `6
 
 ## 45. CPU-compute MTP models: the placement gate rejects every candidate (2026-09-08)
 
-From the 15:07 gemma suite, model `gemma-4-26b-a4b-q4-qat-mtp-8k` (13.3 GB, CPU-compute on a 12 GB GPU).
+From the 15:07 gemma suite, model `gemma-4-26b-a4b-q4-8k` (13.3 GB, CPU-compute on a 12 GB GPU).
 
 ### 45.1 What the log shows
 
@@ -1445,7 +1445,7 @@ From the 15:07 gemma suite, model `gemma-4-26b-a4b-q4-qat-mtp-8k` (13.3 GB, CPU-
 
 ### 45.2 Cause
 
-The MTP placement gate (§6.1) was designed for GPU-resident models, where a `CPU` verdict means the draft buffer at this n_max spilled off the GPU. On a model that is CPU-compute at every batch, `CPU` is the baseline, not a spill. §2 lists the class ("MoE with experts on CPU … MTP: some") but §6 never exempted it, and the batch ladder already knows the answer (`MODE=CPU`). Affected: gemma-4-26b-a4b at 4K/8K/16K and qwen-3.6-35b-a3b-mtp at every context, nine family heads plus siblings. For all of them MTP tuning will fail identically and the siblings will correctly refuse to inherit the failed values.
+The MTP placement gate (§6.1) was designed for GPU-resident models, where a `CPU` verdict means the draft buffer at this n_max spilled off the GPU. On a model that is CPU-compute at every batch, `CPU` is the baseline, not a spill. §2 lists the class ("MoE with experts on CPU … MTP: some") but §6 never exempted it, and the batch ladder already knows the answer (`MODE=CPU`). Affected: gemma-4-26b-a4b at 4K/8K/16K and qwen-3.6-35b-a3b at every context, nine family heads plus siblings. For all of them MTP tuning will fail identically and the siblings will correctly refuse to inherit the failed values.
 
 ### 45.3 Change J — placement gate relative to the model's baseline (required before the 35B family runs)
 
@@ -1455,7 +1455,7 @@ The MTP placement gate (§6.1) was designed for GPU-resident models, where a `CP
 - `cmd_mtp_thorough` has the same four gates; apply the same rule there for consistency.
 - Record `placement_baseline` in the status file and the JSON `mtp` block.
 
-Acceptance: `bench.sh --no-inherit mtp gemma-4-26b-a4b-q4-qat-mtp-8k` completes with `tuning_status: ok` and a winner (expected n_max 2 on the 15:07 numbers), and a GPU model (gemma-12b) still rejects a spilled candidate if one occurs. Then re-tune the gemma-26b heads so the siblings can inherit.
+Acceptance: `bench.sh --no-inherit mtp gemma-4-26b-a4b-q4-8k` completes with `tuning_status: ok` and a winner (expected n_max 2 on the 15:07 numbers), and a GPU model (gemma-12b) still rejects a spilled candidate if one occurs. Then re-tune the gemma-26b heads so the siblings can inherit.
 
 ### 45.4 Two smaller items from the same log
 
@@ -1466,7 +1466,7 @@ Acceptance: `bench.sh --no-inherit mtp gemma-4-26b-a4b-q4-qat-mtp-8k` completes 
 
 ## 46. Author sign-off on Change J (2026-09-08)
 
-**Accepted.** Commit `96cecff` implements §45.3 and both §45.4 items. Verified by inspection of all gate sites (four in each tuner, both Python filters, the runner-up pass) and by a live run of `bench.sh --no-inherit mtp gemma-4-26b-a4b-q4-qat-mtp-8k` (16:31 to 16:46):
+**Accepted.** Commit `96cecff` implements §45.3 and both §45.4 items. Verified by inspection of all gate sites (four in each tuner, both Python filters, the runner-up pass) and by a live run of `bench.sh --no-inherit mtp gemma-4-26b-a4b-q4-8k` (16:31 to 16:46):
 
 | | |
 |---|---|
@@ -1480,7 +1480,7 @@ The same model failed on every candidate two hours earlier with the identical me
 
 Notes:
 - The comment in the discover tuner says the first measured candidate is the ini's own n_max; the set is sorted, so it is the smallest candidate. Harmless for the baseline rule (a smaller n_max cannot spill where a larger one does not), but the comment should say "the smallest candidate".
-- The head's bench JSON on disk still carries `tuning_status: failed` from 16:11. Run `bench.sh --no-inherit bench gemma-4-26b-a4b-q4-qat-mtp-8k` to regenerate it with the ok status, after which the 8K siblings inherit the MTP values. The 4K and 16K heads and the 35B family will tune correctly on their first pass now.
+- The head's bench JSON on disk still carries `tuning_status: failed` from 16:11. Run `bench.sh --no-inherit bench gemma-4-26b-a4b-q4-8k` to regenerate it with the ok status, after which the 8K siblings inherit the MTP values. The 4K and 16K heads and the 35B family will tune correctly on their first pass now.
 - `models.ini` carries this tune (n_max 3, p_min 0.7 for the 8K head) alongside the user's uncommitted suite results; the author did not revert it because it is a real result from the final code.
 
 ---
@@ -1691,7 +1691,7 @@ Change K, Change L and the §49.4 poll fix are all complete. `bash -n` clean, wo
 
 ---
 
-## 53. `qwen-3.6-35b-a3b-q4-mtp-8k` keeps failing: a server crash misread as a network stall (2026-09-09)
+## 53. `qwen-3.6-35b-a3b-q4-8k` keeps failing: a server crash misread as a network stall (2026-09-09)
 
 Four failures now, both attempts in `bench_20260909-1109.log` and both in `bench_20260909-1606.log`, all identical: the ladder reaches rung 4096, the tiny probe passes, and the run aborts with `prefill probe STALL at 4096 — aborting discover` about 40 seconds later. This is the last unbenched family in the catalogue.
 
@@ -1700,13 +1700,13 @@ Four failures now, both attempts in `bench_20260909-1109.log` and both in `bench
 The server hard-crashes on the sized prefill request. From the container log at the moment of the second failure:
 
 ```
-0.31.626.642 I srv  proxy_reques: proxying request to model qwen-3.6-35b-a3b-q4-mtp-8k on port 52251
+0.31.626.642 I srv  proxy_reques: proxying request to model qwen-3.6-35b-a3b-q4-8k on port 52251
 [52251] ggml/src/ggml-cuda/ggml-cuda.cu:107: CUDA error
 [52251] E CUDA error: an illegal memory access was encountered
 [52251] E   in function ggml_backend_cuda_synchronize
         ... ggml_abort backtrace through llama_decode / process_ubatch ...
 0.32.123.292 E srv  operator(): http client error: Failed to read connection
-0.34.529.435 I srv  operator(): instance name=qwen-3.6-35b-a3b-q4-mtp-8k exited with status 1
+0.34.529.435 I srv  operator(): instance name=qwen-3.6-35b-a3b-q4-8k exited with status 1
 ```
 
 The 14-token tiny probe succeeds; the 6144-token probe at batch 4096 faults and kills the child. That is a genuine, reproducible property of this model at this batch, and it is exactly the condition the ladder's OOM branch exists to handle.
@@ -1727,7 +1727,7 @@ The cost is the difference between a rung failure and a run failure. A recognise
 2. **Make the probe's failure reason explicit.** Have `prefill_probe_sized` echo `STALL` when `fire_request` returns 2 and `0` otherwise, mirroring `test_rung`. In `cmd_bisect_discover`, abort only on `STALL`; treat `0` as a rung failure that sets the ceiling, whether or not the grep recognised the signature. That keeps a genuine network stall fatal while making any server-side failure a normal ceiling, which is the safe default: the tiny probe already proved the model loads, so a probe that returns nothing means the batch is bad, not the network.
 3. Apply the same reasoning to the ladder's other `exit 1` on a probe returning 0.
 
-**Acceptance.** `./tools/bench.sh bisect qwen-3.6-35b-a3b-q4-mtp-8k` must log `OOM at 4096 (prefill probe)`, end the ladder there, refine between 2048 and 4096, confirm a pick, and reach `=== DONE ===`. Then the full family with `--reset-parent`, so the `-think` sibling inherits. Expect a pick near 2048 to 3072 on the ladder shown in the 16:06 log (256=355, 512=558, 1024=821, 2048=1099).
+**Acceptance.** `./tools/bench.sh bisect qwen-3.6-35b-a3b-q4-8k` must log `OOM at 4096 (prefill probe)`, end the ladder there, refine between 2048 and 4096, confirm a pick, and reach `=== DONE ===`. Then the full family with `--reset-parent`, so the `-think` sibling inherits. Expect a pick near 2048 to 3072 on the ladder shown in the 16:06 log (256=355, 512=558, 1024=821, 2048=1099).
 
 ### 53.4 Note
 
@@ -1747,7 +1747,7 @@ Both halves of §53.3 are implemented. `OMG_GREP` gains `ggml_abort` and `exited
 
 Remaining `exit 1` paths in the ladder are all genuine `fire_request` rc 2 stalls (tiny probe, residency, decode baseline, saturation, long-decode) and are correctly still fatal. The median-of-three path degrades safely if a re-sample returns `STALL`: the value is excluded by the parser and the fallback is the known-good first sample.
 
-### 54.2 Live acceptance — `qwen-3.6-35b-a3b-q4-mtp-8k`
+### 54.2 Live acceptance — `qwen-3.6-35b-a3b-q4-8k`
 
 ```
 ladder: 256=354.27 512=557.54 1024=828.31 2048=1107.60 4096=OOM
@@ -1773,19 +1773,19 @@ The crash at 4096 is now a rung failure, the ladder ends there, the ceiling edge
 
 ## 55. A first-download timeout reported as "NOT MTP" (2026-09-10)
 
-`bench_20260909-2234.log`, model `tiel-coder-35b-a3b-q4-mtp-128k-think`. MTP detection did not fail on the model's capability. It never got to test it.
+`bench_20260909-2234.log`, model `tiel-coder-35b-a3b-q4-128k-think`. MTP detection did not fail on the model's capability. It never got to test it.
 
 ### 55.1 What happened
 
 ```
-=== MTP DETECTION: tiel-coder-35b-a3b-q4-mtp-128k-think ===
+=== MTP DETECTION: tiel-coder-35b-a3b-q4-128k-think ===
   --- MTP load attempt 1 (batch=) ---
   mtp-detect: cold-load hang (no proxy line in 260s) — retrying as attempt 2
   mtp-detect: cold-load hang (no proxy line in 260s) — retrying as attempt 3
   mtp-detect: cold-load hang (no proxy line in 260s) — retrying as attempt 4
   mtp-detect: STALL — model never served after restart+retry (network/HF fetch)
   STALL during MTP detection (network/HF fetch) — aborting
-  22:48:30 mtpcheck: NOT MTP for tiel-coder-35b-a3b-q4-mtp-128k-think
+  22:48:30 mtpcheck: NOT MTP for tiel-coder-35b-a3b-q4-128k-think
 ```
 
 This was the model's first ever load, so llama.cpp was **downloading the GGUF from Hugging Face**. The cache directory `models--peculiar-ragdoll--Tiel-Coder-35B-A3B-GGUF-MTP` is 22 GB and its mtime is 22:46, inside the 22:34 to 22:48 failure window. `SERVED_GRACE` at 128K ctx is 260 s. A 22 GB download does not finish in 260 s, and **each retry restarts the container, which restarts the download**, so three attempts guaranteed failure. The run consumed 14 minutes and never had a chance.
@@ -1810,7 +1810,7 @@ So a network timeout is indistinguishable from a genuine capability verdict. The
 
 ### 55.4 Cleanup for the existing record
 
-`llama-cpp/models/tiel-coder-35b-a3b-q4-mtp-128k-think.json` (23:26) is wrong: it describes an MTP model benched with MTP off. The re-bench in progress replaces it. Any sibling that inherited from it should be regenerated too.
+`llama-cpp/models/tiel-coder-35b-a3b-q4-128k-think.json` (23:26) is wrong: it describes an MTP model benched with MTP off. The re-bench in progress replaces it. Any sibling that inherited from it should be regenerated too.
 
 ---
 
@@ -1894,7 +1894,7 @@ New constants: `DL_POLL_SEC=30`, `DL_IDLE_MAX=6`. No absolute cap — a download
 
 ### 56.3 Acceptance
 
-1. **Cached model, the common case.** `bench.sh mtpcheck gemma-4-12b-q4-qat-mtp-16k` logs `weights cached` and proceeds **immediately** — no sample interval, since the marker check is a single `find`.
+1. **Cached model, the common case.** `bench.sh mtpcheck gemma-4-12b-q4-16k` logs `weights cached` and proceeds **immediately** — no sample interval, since the marker check is a single `find`.
 2. **Uncached model.** Move one repo's cache directory aside, run `bench.sh mtpcheck` on a model that uses it, and confirm: it logs the first-load message, a `*.downloadInProgress` file appears, progress lines show it growing, the container is never restarted mid-download, and a correct MTP verdict follows once the marker is renamed away. Restore the directory afterwards.
 2b. **Interrupted download resumes.** Kill the run partway through case 2, leaving a `*.downloadInProgress` on disk. Re-run and confirm it logs `resuming interrupted download` with the partial size, rather than treating the model as never fetched or as complete.
 3. **Genuine stall.** Point an entry's `hf` at a nonexistent repo. Expect no growth, `return 2` after about 3 minutes, a STALL verdict, and the model skipped with no JSON written.
@@ -2034,7 +2034,7 @@ The ten status files currently in `/tmp` were left alone — none contains `"sta
 
 **Verification: none.** Not one of the five §56.3 acceptance cases has been run. They need the GPU and a suite is live. Until they run, the download path is reviewed but unproven — in particular nobody has yet watched `ensure_model_cached` observe a real `*.downloadInProgress` file, because no download has happened since the code was written.
 
-**The triggering model is being re-benched correctly**, but by luck rather than by the fix. `bench_20260910-0622.log` shows `✓ MTP-SUPPORTED` and `mtpcheck OK` for `tiel-coder-35b-a3b-q4-mtp-128k-think` at 06:25; it is in MTP tuning now. That run started at 06:22, before the pre-flight was committed, and it succeeds only because the weights finished downloading during the failed 22:34 run. Its wrong record from 09-09 23:26 (`tuning_status: not_mtp`, `drafter: none`) will be replaced when the bench step completes.
+**The triggering model is being re-benched correctly**, but by luck rather than by the fix. `bench_20260910-0622.log` shows `✓ MTP-SUPPORTED` and `mtpcheck OK` for `tiel-coder-35b-a3b-q4-128k-think` at 06:25; it is in MTP tuning now. That run started at 06:22, before the pre-flight was committed, and it succeeds only because the weights finished downloading during the failed 22:34 run. Its wrong record from 09-09 23:26 (`tuning_status: not_mtp`, `drafter: none`) will be replaced when the bench step completes.
 
 **Open:** run the §56.3 acceptance set once the GPU is free.
 
