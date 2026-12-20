@@ -158,6 +158,12 @@ the first divergence is in the off-run's top-10 with `gap_off < MTP_TIE_NATS` (0
 - **Gemma 4 QAT** ships its drafter as a separate GGUF (`mtp-gemma-4-12B-it.gguf`), auto-discovered
   from `-hf` by builds that know the `gemma4-assistant` arch. `failed to initialize the context:
   Gemma4Assistant requires ctx_other to be set` at load is benign.
+- **External drafter:** when a repo ships none, `<backend>/drafters.json` maps its `hf` repo to
+  `{"repo", "file"}`, and `bench.sh fetch` (or any run that downloads the entry) links that file into
+  the model's snapshot. `bench.sh draft <model>` fills in the entry from the repo's base models. A drafter of the same
+  kind already in the snapshot wins: after changing a mapping, delete the old link by hand.
+  model-cache copies only `mtp-` drafters to NVMe, and `fetch` does not download a repo's own
+  non-MTP drafter. A drafter made for another checkpoint needs `bench.sh mtpcheck`.
 
 **mtpcheck placement gate (`detect_mtp`).** After the draft engages, `residency_probe` at batch 256 with
 MTP on; if `CPU`, again with MTP off; if the model is GPU without MTP, MTP is rejected: spec-* deleted,

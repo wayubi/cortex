@@ -230,7 +230,8 @@ JSON in `<backend>/models/`. Usage is in its header. **Method and evidence:
   for the file list, and a failed connection once stalled a load ~5 min while the coordinator waited.
   A model added by hand fails to load until fetched: `bench.sh fetch <entries…>` downloads with
   `tools/hf_fetch.sh`, pinned to the commit already cached; it falls back to a one-off online load
-  only when the files cannot be resolved. **Going online can strand other quants of the same repo**
+  only when the files cannot be resolved. A repo that ships no drafter can borrow one through
+  `<backend>/drafters.json`; `bench.sh draft <model>` finds one and records it there. **Going online can strand other quants of the same repo**
   (`refs/main` moves to the upstream head and offline loads look only in that snapshot);
   `strand_guard` lists what would stop loading and asks first (`BENCH_ALLOW_STRAND=1` without a
   terminal).
@@ -280,12 +281,12 @@ cortex/
 │   ├── Dockerfile
 │   └── scripts/             # client installers and model-list generators, served as text
 ├── llama-cpp/               # Dockerfile (every router's build), slot-cache-entrypoint.sh,
-│                            # models.ini, models/ (bench JSONs)
+│                            # models.ini, drafters.json, models/ (bench JSONs)
 ├── prism-llama-cpp/, raon-llama-cpp/, inkling-llama-cpp/   # models.ini, models/
 ├── nllb/                    # Dockerfile, entrypoint.sh, server.py
 ├── pi/                      # Dockerfile, entrypoint.sh (model sync at start)
 ├── opencode/                # Dockerfile, entrypoint.sh, opencode-pair-url.sh, agents/, commands/
-├── tools/                   # bench.sh, gen_metrics.sh, hf_fetch.sh, model_cache.py,
+├── tools/                   # bench.sh, find_drafter.py, gen_metrics.sh, hf_fetch.sh, model_cache.py,
 │                            # test_coordinator.py, coord_mock.py
 ├── docs/                    # reference/ (tracked), sessions/ (git-ignored)
 └── tracker/                 # plans/, issues/, work-orders/

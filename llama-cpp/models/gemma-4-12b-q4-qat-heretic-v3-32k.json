@@ -1,0 +1,329 @@
+{
+  "model": "gemma-4-12b-q4-qat-heretic-v3-32k",
+  "ctx": 32768,
+  "batch": 1280,
+  "ubatch": 1280,
+  "placement": "GPU",
+  "bench_date": "2026-12-18T15:29:54.703801",
+  "bench_method": "bench_model.sh v2",
+  "backend": "llama-cpp",
+  "config": {
+    "temp": "1.0",
+    "top_k": "64",
+    "top_p": "0.95",
+    "min_p": null,
+    "repeat_penalty": "1.0",
+    "threads": "20",
+    "threads_batch": "20",
+    "cache_type_k": "q4_0",
+    "cache_type_v": "q4_0",
+    "ngl": "-1",
+    "hf": "OS-Software/gemma-4-12B-it-qat-q4_0-uncensored-heretic-v3-GGUF:Q4_0",
+    "quant": "Q4_0",
+    "reasoning": "off",
+    "ctx": "32768",
+    "batch": "1280"
+  },
+  "bench": {
+    "max_tokens": 4000,
+    "prefill_prompt_tokens": 24576,
+    "decode_prompt_tokens": 103,
+    "model_file_size_gb": 6.26,
+    "build_info": "llama-cpp 1.1.0-dev (build 1, commit 74e7f44)",
+    "wall_time_s": 63
+  },
+  "speed": {
+    "prefill_t_s": 541.82,
+    "prefill_ms": 43507.38,
+    "prefill_ms_per_tok": 1.8456,
+    "decode_t_s": 57.4,
+    "decode_ms": 57806.04,
+    "decode_ms_per_tok": 17.422
+  },
+  "request": {
+    "prefill_prompt_tokens": 23574,
+    "decode_prompt_tokens": 103,
+    "max_tokens": 4000,
+    "completion_tokens": 3319,
+    "total_tokens": 3422,
+    "cached_tokens": 1,
+    "cache_n": 1,
+    "predicted_n": 3319,
+    "finish_reason": "stop",
+    "truncated": false,
+    "degeneracy": 0.0
+  },
+  "mtp": {
+    "acceptance": 0.61617,
+    "draft_accepted": 1692,
+    "draft_generated": 2746,
+    "draft_mean_len": 2.15,
+    "n_max_loaded": 2,
+    "p_min_loaded": 0.5,
+    "tuning_status": "ok",
+    "tuning_reason": null,
+    "tuned_n_max": 2,
+    "tuned_p_min": 0.5,
+    "placement_baseline": "GPU",
+    "tuning_samples": [
+      {
+        "n_max": 2,
+        "p_min": 0.7,
+        "tps": 54.7,
+        "tokens": 2860,
+        "placement": "GPU",
+        "accept": 0.68155,
+        "degeneracy": 0.0,
+        "oom": 0,
+        "mean_draft_len": 2.18
+      },
+      {
+        "n_max": 3,
+        "p_min": 0.7,
+        "tps": 55.4,
+        "tokens": 3259,
+        "placement": "GPU",
+        "accept": 0.62354,
+        "degeneracy": 0.0,
+        "oom": 0,
+        "mean_draft_len": 2.42
+      },
+      {
+        "n_max": 4,
+        "p_min": 0.7,
+        "tps": 54.5,
+        "tokens": 2829,
+        "placement": "GPU",
+        "accept": 0.55161,
+        "degeneracy": 0.0,
+        "oom": 0,
+        "mean_draft_len": 2.43
+      },
+      {
+        "n_max": 3,
+        "p_min": 0.7,
+        "tps": 54.3,
+        "tokens": 3480,
+        "placement": "GPU",
+        "accept": 0.6137,
+        "degeneracy": 0.0,
+        "oom": 0,
+        "mean_draft_len": 2.38
+      },
+      {
+        "n_max": 2,
+        "p_min": 0.7,
+        "tps": 54.1,
+        "tokens": 3253,
+        "placement": "GPU",
+        "accept": 0.68354,
+        "degeneracy": 0.0058,
+        "oom": 0,
+        "mean_draft_len": 2.17
+      },
+      {
+        "n_max": 2,
+        "p_min": 0.5,
+        "tps": 56.8,
+        "tokens": 3600,
+        "placement": "GPU",
+        "accept": 0.61111,
+        "degeneracy": 0.0,
+        "oom": 0,
+        "mean_draft_len": 2.15
+      },
+      {
+        "n_max": 2,
+        "p_min": 0.9,
+        "tps": 51.7,
+        "tokens": 3321,
+        "placement": "GPU",
+        "accept": 0.76725,
+        "degeneracy": 0.0,
+        "oom": 0,
+        "mean_draft_len": 2.23
+      },
+      {
+        "n_max": 2,
+        "p_min": 0.5,
+        "tps": 57.3,
+        "tokens": 3315,
+        "placement": "GPU",
+        "accept": 0.60374,
+        "degeneracy": 0.0,
+        "oom": 0,
+        "mean_draft_len": 2.13
+      }
+    ],
+    "tuning_written_at": "2026-12-18T15:27:32.819855",
+    "ab": {
+      "decision": "inconclusive",
+      "on_tps": 57.05,
+      "off_tps": null,
+      "speedup": null,
+      "tie": 0.02,
+      "clear": 0.05,
+      "rounds": 2,
+      "on_source": "tuner",
+      "samples": [
+        {
+          "side": "on",
+          "tps": 56.8,
+          "tokens": 3600,
+          "placement": "GPU",
+          "oom": 0,
+          "accept": 0.61111,
+          "source": "tuner"
+        },
+        {
+          "side": "on",
+          "tps": 57.3,
+          "tokens": 3315,
+          "placement": "GPU",
+          "oom": 0,
+          "accept": 0.60374,
+          "source": "tuner"
+        },
+        {
+          "side": "off",
+          "tps": 0.0,
+          "tokens": 0,
+          "placement": "CPU",
+          "oom": 3,
+          "accept": null,
+          "source": "ab"
+        },
+        {
+          "side": "off",
+          "tps": 0.0,
+          "tokens": 0,
+          "placement": "CPU",
+          "oom": 3,
+          "accept": null,
+          "source": "ab"
+        }
+      ]
+    },
+    "configured_n_max": 2,
+    "configured_p_min": 0.5,
+    "drafter": "in-model"
+  },
+  "discover": {
+    "mode": "GPU",
+    "refine_mode": "64",
+    "confirm": "passed",
+    "ladder": [
+      {
+        "batch": 256,
+        "status": "PASS",
+        "prefill": 662.04
+      },
+      {
+        "batch": 512,
+        "status": "PASS",
+        "prefill": 657.23
+      },
+      {
+        "batch": 1024,
+        "status": "PASS",
+        "prefill": 675.17
+      },
+      {
+        "batch": 2048,
+        "status": "PASS",
+        "prefill": 664.68
+      },
+      {
+        "batch": 4096,
+        "status": "PASS",
+        "prefill": 612.72
+      },
+      {
+        "batch": 1088,
+        "status": "REFINE",
+        "prefill": 668.42
+      },
+      {
+        "batch": 1408,
+        "status": "REFINE",
+        "prefill": 679.62
+      },
+      {
+        "batch": 1664,
+        "status": "REFINE",
+        "prefill": 674.21
+      },
+      {
+        "batch": 1280,
+        "status": "REFINE",
+        "prefill": 681.09
+      },
+      {
+        "batch": 1152,
+        "status": "REFINE",
+        "prefill": 680.48
+      },
+      {
+        "batch": 1216,
+        "status": "REFINE",
+        "prefill": 671.9
+      }
+    ],
+    "best_prefill": 675.17,
+    "pick": 1280,
+    "pick_rule": "best measured PASS point (incl. 0.03-aware refinement); TOL=0; clamped to the decode ceiling in CPU and GPU mode (decode_clamp)",
+    "refine_points": [
+      1088,
+      1152,
+      1216,
+      1280,
+      1408,
+      1664
+    ],
+    "ceiling_coarse": "4096 PASS (not probed higher)",
+    "ladder_break": "2",
+    "decode_clamp": null,
+    "written_at": "2026-12-18T15:14:38.374977"
+  },
+  "hardware": {
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 3060",
+      "driver_version": "610.57.04",
+      "memory_total_mib": 12288,
+      "power_limit_w": 170.0,
+      "clocks_max_sm_mhz": 2130,
+      "clocks_max_mem_mhz": 7501,
+      "compute_cap": "8.6",
+      "count": 1
+    },
+    "cpu": {
+      "model": "Intel(R) Xeon(R) CPU E5-2697 v3 @ 2.60GHz",
+      "sockets": 1,
+      "cores": 14,
+      "threads": 28,
+      "max_mhz": "3600.0000",
+      "min_mhz": "1200.0000"
+    },
+    "ram_total_mib": 128644,
+    "kernel": "7.1.8-arch1-3",
+    "hostname": "W-SRV1",
+    "arch": "x86_64",
+    "run": {
+      "avg_cpu_pct": 96.8,
+      "avg_gpu_util_pct": 88.4,
+      "avg_gpu_mem_util_pct": 86.6,
+      "cpu_stddev_pct": 6.5,
+      "peak_vram_mib": 7826,
+      "peak_power_w": 168.88,
+      "peak_temp_c": 66,
+      "peak_clocks_sm_mhz": 1935,
+      "peak_clocks_mem_mhz": 7301,
+      "final_vram_mib": 7826,
+      "final_temp_c": 59,
+      "final_power_w": 43.74,
+      "ram_used_mib": 29524,
+      "rss_mib": 2090,
+      "sample_count": 23
+    }
+  }
+}

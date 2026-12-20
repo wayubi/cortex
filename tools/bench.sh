@@ -12,6 +12,7 @@
 #                                               # apply the pick, skip the confirm gates
 #   ./tools/bench.sh residency <model>          # fast GPU/CPU pre-check (no bench)
 #   ./tools/bench.sh fetch <models...>          # download an entry's files (the routers run offline)
+#   ./tools/bench.sh draft <models...>          # find a drafter for a repo that ships none, then fetch
 #   ./tools/bench.sh vision <models...>         # add [<model>-vision] when the repo ships an
 #                                               # mmproj and an image request works
 #   ./tools/bench.sh mtp <models...>            # n_max/p_min tuning (requires mtpcheck first)
@@ -2061,6 +2062,71 @@ go_online() {
   ONLINE_FOR=$1
   restart
 }
+# A repo that ships no drafter can borrow one: <backend>/drafters.json maps the
+# repo to {"repo", "file"}. The file is linked into the model's snapshot like one
+# of the repo's own (snapshot link -> blobs/<sha256>), so llama.cpp finds it from
+# `-hf` and model-cache can copy it. A drafter of that kind already there is kept.
+link_drafter() {
+  local HF REPO MAP DREPO DFILE HUB DHUB REF SNAP NAME SHA F CAT="$ROOT/$BACKEND/drafters.json"
+  MODEL=$1
+  HF=$(read_ini_val hf); REPO=${HF%%:*}
+  [ -f "$CAT" ] && [ -n "$REPO" ] && [[ $(read_ini_val spec-type) == *draft-* ]] || return 0
+  MAP=$(python3 -c 'import json, sys
+e = json.load(open(sys.argv[1])).get(sys.argv[2])
+if e: print(e["repo"], e["file"])' "$CAT" "$REPO") || { log "  $1: cannot read $CAT"; return 1; }
+  [ -n "$MAP" ] || return 0
+  read -r DREPO DFILE <<< "$MAP"
+  HUB="$ROOT/.local/llama-cpp_data/hub/models--${REPO/\//--}"
+  DHUB="$ROOT/.local/llama-cpp_data/hub/models--${DREPO/\//--}"
+  REF=$(cat "$HUB/refs/main") && [ -n "$REF" ] || { log "  $1: no cached snapshot of $REPO"; return 1; }
+  SNAP="$HUB/snapshots/$REF"
+  NAME=${DFILE##*/}
+  # one drafter per kind: the repo's own, or an earlier link (a dangling one is redone)
+  for F in "$SNAP/${NAME%%-*}-"*.gguf; do [ -f "$F" ] && return 0; done
+  "$ROOT/tools/hf_fetch.sh" "$DREPO" "$DFILE" || return 1
+  # take only the blob's name: the draft repo's link may point at an NVMe copy
+  SHA=$(readlink "$DHUB/snapshots/$(cat "$DHUB/refs/main")/$DFILE") || return 1
+  SHA=${SHA##*/}
+  mkdir -p "$HUB/blobs"
+  [ -e "$HUB/blobs/$SHA" ] || ln "$DHUB/blobs/$SHA" "$HUB/blobs/$SHA" || return 1
+  ln -sfn "../../blobs/$SHA" "$SNAP/$NAME" || return 1
+  log "  drafter: $NAME from $DREPO"
+}
+# `draft`: pick the drafter for an entry whose repo ships none, record it in
+# <backend>/drafters.json and fetch. An existing mapping is kept.
+draft_model() {
+  local HF REPO SPEC KIND CAT="$ROOT/$BACKEND/drafters.json"
+  MODEL=$1
+  HF=$(read_ini_val hf); REPO=${HF%%:*}; SPEC=$(read_ini_val spec-type)
+  # spec-type may list several; dflash2 and lilicorr use `dflash-` files
+  KIND=$(grep -oE 'draft-(mtp|dflash|lilicorr|eagle3|dspark)' <<< "$SPEC" | head -1)
+  KIND=${KIND#draft-}; KIND=${KIND/lilicorr/dflash}
+  [[ -n $REPO && -n $KIND ]] || { log "  $1: needs 'hf' and 'spec-type = draft-*'"; return 1; }
+  HF_TOKEN=${HF_TOKEN:-$(docker exec "$DOCKER_LOG" printenv HF_TOKEN 2>/dev/null || true)} \
+    python3 - "$CAT" "$REPO" "$KIND" "$ROOT/tools" <<'EOF' || return 1
+import json, os, sys
+path, repo, kind, tools = sys.argv[1:]
+data = json.load(open(path)) if os.path.exists(path) else {}
+if repo in data:
+    sys.exit(print(f"  already mapped in {path}: {data[repo]['repo']} {data[repo]['file']}"))
+sys.path.insert(0, tools)
+from find_drafter import find, shipped
+try:
+    if shipped(repo, kind):
+        sys.exit(print("  the repo ships its own drafter; nothing to map"))
+    found = find(repo, kind)[:5]
+except (OSError, ValueError) as e:
+    sys.exit(f"  Hugging Face lookup failed: {e}")
+if not found:
+    sys.exit(f"  no drafter found; add one to {path} by hand")
+print("  drafters found (using the first):", *[f"    {r}  {f}" for r, f in found], sep="\n")
+data[repo] = {"repo": found[0][0], "file": found[0][1]}
+with open(path, "w") as out:
+    json.dump(data, out, indent=2)
+    out.write("\n")
+EOF
+  fetch_model "$1"
+}
 ensure_model_cached() {
   local RC=0
   _ensure_model_cached "$@" || RC=$?
@@ -2068,6 +2134,7 @@ ensure_model_cached() {
     del_key_for "$ONLINE_FOR" offline >/dev/null
     ONLINE_FOR=""
   fi
+  [ "$RC" -ne 0 ] || link_drafter "$1" || RC=$?
   return $RC
 }
 # `fetch`: load the entry online even when its weights are cached, and wait for
@@ -2150,7 +2217,8 @@ EOF
     esac
   done <<< "$FILES"
 }
-fetch_model() {
+fetch_model() { fetch_weights "$1" && link_drafter "$1"; }
+fetch_weights() {
   local M=$1 RC=0
   MODEL=$M
   hf_fetch_entry "$M" && { log "  $M: downloaded"; return 0; } || RC=$?
@@ -7142,12 +7210,12 @@ case "$CMD" in
       ( cmd_ctxmax ) || echo "  $m: ctxmax did not complete (see log)"
     done
     ;;
-  fetch)
+  fetch|draft)
     FAILED=0
     for m in "$@"; do
       lshow ""
-      lshow "=== FETCH: $m ==="
-      fetch_model "$m" || FAILED=$((FAILED + 1))
+      lshow "=== ${CMD^^}: $m ==="
+      "${CMD}_model" "$m" || FAILED=$((FAILED + 1))
     done
     [ "$FAILED" -eq 0 ] || exit 1
     ;;
@@ -7247,7 +7315,7 @@ case "$CMD" in
     done
     ;;
   *)
-    echo "Usage: bench.sh [all|mtpcheck|mtpverify|bisect|batch|residency|ctxmax|vision|fetch|mtp|mtpab|bench] <models...>"
+    echo "Usage: bench.sh [all|mtpcheck|mtpverify|bisect|batch|residency|ctxmax|vision|fetch|draft|mtp|mtpab|bench] <models...>"
     echo "       bench.sh                                    # interactive full suite"
     echo "       bench.sh all <models...>                    # non-interactive full suite"
     echo "       bench.sh mtpcheck <models...>               # MTP capability check"

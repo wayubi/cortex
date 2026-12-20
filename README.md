@@ -132,6 +132,7 @@ out of memory at full context or silently push work onto the CPU.
 ./tools/bench.sh ctxmax <model>           # largest GPU-resident context → a new entry
 ./tools/bench.sh vision <models...>       # add <model>-vision when the repo ships a projector
 ./tools/bench.sh fetch <models...>        # download an entry's files (the routers run offline)
+./tools/bench.sh draft <models...>        # find a drafter for a repo that ships none, then fetch
 ./tools/gen_metrics.sh                    # rebuild full-metrics.md from every record
 ```
 

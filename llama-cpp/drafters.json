@@ -1,0 +1,6 @@
+{
+  "OS-Software/gemma-4-12B-it-qat-q4_0-uncensored-heretic-v3-GGUF": {
+    "file": "mtp-gemma-4-12B-it.gguf",
+    "repo": "unsloth/gemma-4-12B-it-qat-GGUF"
+  }
+}
