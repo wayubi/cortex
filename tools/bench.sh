@@ -5280,13 +5280,11 @@ cmd_bisect_discover() {
   local PROBE_TOKENS
   PROBE_TOKENS=$(python3 -c "print(int(min(int($CTX * 0.75), 16384)))")
 
-  # a "simple" non-MTP model has no draft to spill and no
-  # override-tensor (CPU expert offload), so decode is batch-independent. Its
-  # residency can only say GPU (or CPU if it is a genuine CPU-compute model — the
-  # rung-256 probe still sets MODE), and neither DEC_BASE nor the pick decode
-  # sample / cliff check can change the batch answer. Skip residency after rung
-  # 256 and skip the decode baseline + pick decode-sample/cliff for these models.
-  # Saturation, long-decode and the OOM gates are unchanged.
+  # a "simple" non-MTP model has no draft to spill and no override-tensor (CPU
+  # expert offload), so neither DEC_BASE nor the pick decode sample / cliff check
+  # can change the batch answer: skip them. Residency is NOT skipped: -fit budgets
+  # the compute buffer, which grows with batch, and moves layers to CPU with no
+  # OOM. Saturation, long-decode and the OOM gates are unchanged.
   local SIMPLE_NONMTP=0
   if ! grep -q "spec-type.*draft-mtp" <(read_section) \
      && ! grep -q "override-tensor" <(read_section); then
@@ -5333,10 +5331,8 @@ cmd_bisect_discover() {
     fi
     log "  Tiny PASS @ $B"
 
-    # Residency (skipped entirely once MODE=CPU). A simple non-MTP
-    # model runs residency once at rung 256 to set MODE; later rungs skip it
-    # (no draft to spill, so the verdict cannot change).
-    if [ "$MODE" != "CPU" ] && { [ "$SIMPLE_NONMTP" -eq 0 ] || [ "$B" -eq "$B0" ]; }; then
+    # Residency on every rung (skipped entirely once MODE=CPU).
+    if [ "$MODE" != "CPU" ]; then
       local R_V
       R_V=$(residency_probe)
       if [ "$R_V" = "STALL" ]; then
@@ -5471,7 +5467,7 @@ print(' '.join(out))
   # All progress (set_batch/restart/tiny_probe/residency/log) goes to stderr so
   # stdout carries ONLY the numeric prefill when captured via $(...) — otherwise
   # the points append and the caller's parse are polluted by progress lines.
-  # Optional $2 (SKIP_RES=1) forces residency to be skipped even for a non-simple
+  # Optional $2 (SKIP_RES=1) forces residency to be skipped even for a
   # GPU model — used for interior points of a PASS/PASS bracket:
   # memory is monotonic in batch, so nothing between two passing rungs can spill.
   discover_measure_candidate() {
@@ -5481,7 +5477,7 @@ print(' '.join(out))
     tiny_probe >&2 || TR=$?
     if [ "$TR" -eq 2 ]; then log "  STALL measuring candidate $CB — aborting" >&2; return 2; fi
     if [ "$TR" -ne 0 ]; then echo "0"; return 0; fi
-    if [ "$SKIP_RES" -ne 1 ] && [ "$MODE" != "CPU" ] && { [ "$SIMPLE_NONMTP" -eq 0 ] || [ "$CB" -eq "$B0" ]; }; then
+    if [ "$SKIP_RES" -ne 1 ] && [ "$MODE" != "CPU" ]; then
       local RV
       RV=$(residency_probe)
       if [ "$RV" = "CPU" ]; then echo "0"; return 0; fi
@@ -5506,8 +5502,8 @@ print(' '.join(out))
   # stop rules (noise gate + coarse resolution). off: no refinement. Refinement runs for
   # ALL modes when on: the prefill curve is not flat where it matters on simple
   # non-MTP models (lfm 8K/16K/32K rose to 2112/2176/3008) or CPU-compute
-  # (gpt-oss rises to 2048, falls at 4096). The simple non-MTP shortcut still only skips residency and
-  # decode samples on simple models (batch-independent), not prefill refinement.
+  # (gpt-oss rises to 2048, falls at 4096). The simple non-MTP shortcut only skips
+  # decode samples, not prefill refinement.
 
   # find_measured $batch: echo the stored prefill of an already-measured PASS
   # point (ladder rung or refinement), or nothing if it was never measured.
@@ -5644,8 +5640,7 @@ print(' '.join(out))
     # monotonic in batch, so a point above a spill/fail also fails). Residency is
     # skipped on an interior probe whenever the current upper bound is itself a
     # measured PASS (nothing in a PASS/PASS bracket can spill); it runs only while
-    # the active upper bound is a failed (unmeasured) rung and the model is not
-    # SIMPLE_NONMTP and not MODE=CPU.
+    # the active upper bound is a failed (unmeasured) rung and not MODE=CPU.
     local GS_LO=$BLO GS_HI=$BHI GS_STEPS=0 GSW GA GB FGA FGB UPPER_MEAS SKRES STEP_BEST STEP_BETTER
     while [ $((GS_HI - GS_LO)) -gt "$WSTOP" ] && [ "$GS_STEPS" -lt 14 ]; do
       STEP_BEST=$PICK_PF       # best entering this step (coarse noise gate)
@@ -5664,7 +5659,7 @@ print(' '.join(out))
         if [ "$GM" -lt "$GS_HI" ] && [ -z "$(find_measured "$GM")" ]; then
           UPPER_MEAS=$(find_measured "$GS_HI")
           SKRES=1
-          if [ "$SIMPLE_NONMTP" -eq 0 ] && [ "$MODE" != "CPU" ] && [ -z "$UPPER_MEAS" ]; then
+          if [ "$MODE" != "CPU" ] && [ -z "$UPPER_MEAS" ]; then
             SKRES=0
           fi
           log ""; log "  golden: bracket [$GS_LO, $GS_HI] holds one interior point — probing $GM (residency=${SKRES})"
@@ -5680,7 +5675,7 @@ print(' '.join(out))
       # Residency policy for interior probes this step.
       UPPER_MEAS=$(find_measured "$GS_HI")
       SKRES=1
-      if [ "$SIMPLE_NONMTP" -eq 0 ] && [ "$MODE" != "CPU" ] && [ -z "$UPPER_MEAS" ]; then
+      if [ "$MODE" != "CPU" ] && [ -z "$UPPER_MEAS" ]; then
         SKRES=0
       fi
       log ""; log "  golden step $GS_STEPS: bracket [$GS_LO, $GS_HI] (a=$GA b=$GB, residency=${SKRES})"
@@ -5752,19 +5747,18 @@ print(' '.join(out))
     echo "$BESTDN"
   }
 
-  # ── Phase C: confirm at PICK (one restart per attempt, ≤2 step-downs) ──
+  # ── Phase C: confirm at PICK (one restart per attempt; ≤2 step-downs, unlimited for CPU spill) ──
   set_batch "$PICK"
   log ""; log "=== DISCOVER CONFIRM (pick=$PICK, mode=$MODE) ==="
   while :; do
     log "  Confirm restart @ pick=$PICK..."
     set_batch "$PICK"; restart
 
-    # Residency at the pick (simple non-MTP, GPU mode). The ladder probes these only
-    # at rung 256, but -fit budgets the compute buffer too, which grows with batch:
-    # past fit's 1 GiB free-memory target it moves a whole layer to CPU, with no
-    # OOM. dirk-qwen3.8-27b @ 90112 was GPU at 256 and 65/66 layers at the pick
-    # 512 (~600% CPU, decode -18%), found only by the bench. MTP models get the
-    # same check from the pick decode sample below.
+    # Residency at the pick (simple non-MTP, GPU mode): refinement points between
+    # two PASS rungs were not probed, and a borderline fit can differ between
+    # loads. These step-downs have no limit: each goes strictly lower, and a
+    # spill says nothing bad about the lower points. MTP models get the same
+    # check from the pick decode sample below.
     if [ "$MODE" = "GPU" ] && [ "$SIMPLE_NONMTP" -eq 1 ]; then
       local PICK_RES
       PICK_RES=$(residency_probe)
@@ -5773,12 +5767,11 @@ print(' '.join(out))
         log "  pick=$PICK is $PICK_RES-resident (-fit moved layers off the GPU) — stepping down"
         local NEWPICK0
         NEWPICK0=$(discover_stepdown_candidate "$PICK")
-        if [ -z "$NEWPICK0" ] || [ "$NEWPICK0" -eq 0 ] || [ "$STEPS_DN" -ge 2 ]; then
-          log "  No lower measured PASS point below $PICK (or step-down limit reached) — failing model"
+        if [ -z "$NEWPICK0" ] || [ "$NEWPICK0" -eq 0 ]; then
+          log "  No lower measured PASS point below $PICK — failing model"
           log "  Inspect logs; re-run to retry."
           exit 1
         fi
-        STEPS_DN=$((STEPS_DN + 1))
         log "  Stepping down: pick $PICK → $NEWPICK0"
         PICK=$NEWPICK0; PICK_PF=0
         continue

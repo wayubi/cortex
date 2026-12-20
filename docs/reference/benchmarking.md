@@ -63,11 +63,11 @@ Procedure (`cmd_bisect_discover`):
 1. **Ladder.** `CAP = min(ctx-size, 16384)`. Powers of two from 256 up to CAP (if 256 fails at load,
    the ladder restarts at 128, then 64, and that rung takes 256's role), stopping once two consecutive
    rungs measure below the running best prefill × `PREFILL_TOL`.
-   - **Simple non-MTP models** (no `spec-type=draft-mtp`, no `override-tensor`): residency runs on the
-     ladder only at rung 256, and the decode baseline and pick decode-sample are skipped. Residency
-     **is** re-run once at the pick: `-fit` also budgets the compute buffer, and past its 1 GiB
-     free-memory target it moves a whole layer to CPU with no OOM (dirk-qwen3.8-27b @ 90112: GPU at
-     256, 65/66 layers at the pick 512, ~600% CPU, decode −18%).
+   - **Simple non-MTP models** (no `spec-type=draft-mtp`, no `override-tensor`): the decode
+     baseline and pick decode-sample are skipped, but residency is not: `-fit` also budgets the
+     compute buffer, which grows with batch, and past its 1 GiB free-memory target it moves layers to
+     CPU with no OOM (dirk-qwen3.8-27b @ 90112: GPU at 256, 65/66 layers at batch 512, ~600% CPU,
+     decode −18%).
 2. **Each rung, on one server instance:** `tiny_probe` (OOM at load or first decode) →
    `residency_probe` (binary GPU/CPU verdict via `classify_placement`: GPU if CPU < 150 and GPU > 25%,
    else decided on GPU alone, else CPU; a `CPU` at rung 256 marks the model CPU-compute and residency
@@ -85,7 +85,8 @@ Procedure (`cmd_bisect_discover`):
    `saturation_test` (~99% ctx) → `long_decode_check` → on MTP GPU models a `decode_sample` against the
    batch-256 baseline (re-sampled once below `DECODE_CLIFF`, 0.70×; a CPU placement signature steps
    down; 0.90–0.70 is a WARN). At most two step-downs to the next lower measured PASS point, then the
-   model fails with the ini restored.
+   model fails with the ini restored. A CPU-resident pick does not count toward the two: it steps
+   down until a measured point is on the GPU.
 5. The ini line carries the result: `ubatch-size = N ; discover pick (coarse ceiling M PASS)`. The
    coarse ceiling is informational only; nothing downstream reads it, and it does not mean `N` can be
    raised.
