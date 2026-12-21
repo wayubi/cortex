@@ -5,7 +5,7 @@
 # functions only; the caller sets AGENT_NAME and the INSTALL_* flags, then
 # calls agent_init.
 #
-# Supports Debian/Ubuntu (apt) and Alpine (apk). Run as root.
+# Supports Debian/Ubuntu (apt), Alpine (apk) and Arch (pacman). Run as root.
 
 agent_fail() {
     echo "  ! $*" >&2
@@ -41,7 +41,7 @@ agent_init() {
     FAILED=""
 
     if [ "$(id -u)" != "0" ]; then
-        echo "Error: must run as root (apk/apt install system packages)." >&2
+        echo "Error: must run as root (apk/apt/pacman install system packages)." >&2
         exit 1
     fi
 
@@ -51,14 +51,27 @@ agent_init() {
         PKG_CLEAN="rm -rf /var/lib/apt/lists/*"
         PIP_BREAK_SYSTEM="--break-system-packages"
         IS_ALPINE=false
+        IS_ARCH=false
+    elif command -v pacman >/dev/null 2>&1; then
+        # Never sync or upgrade: a database refresh without a full upgrade is a
+        # partial upgrade, and a full one rewrites the whole host. Installs use
+        # the current database; on a "target not found" the user runs
+        # pacman -Syu first.
+        PKG_UPDATE=":"
+        PKG_INSTALL="pacman -S --noconfirm --needed"
+        PKG_CLEAN=":"
+        PIP_BREAK_SYSTEM="--break-system-packages"
+        IS_ALPINE=false
+        IS_ARCH=true
     elif command -v apk >/dev/null 2>&1; then
         PKG_UPDATE="apk update"
         PKG_INSTALL="apk add --no-cache"
         PKG_CLEAN="rm -rf /var/cache/apk/*"
         PIP_BREAK_SYSTEM="--break-system-packages"
         IS_ALPINE=true
+        IS_ARCH=false
     else
-        echo "Error: No supported package manager (apt-get or apk)." >&2
+        echo "Error: No supported package manager (apt-get, apk or pacman)." >&2
         exit 1
     fi
 
@@ -117,7 +130,8 @@ agent_install_pkgs() {
 agent_pip_install() {
     [ "$#" -eq 0 ] && return 0
     if ! command -v pip3 >/dev/null 2>&1; then
-        if ${IS_ALPINE}; then agent_install_pkgs python3 py3-pip
+        if ${IS_ARCH}; then agent_install_pkgs python python-pip
+        elif ${IS_ALPINE}; then agent_install_pkgs python3 py3-pip
         else agent_install_pkgs python3 python3-pip; fi
     fi
     # shellcheck disable=SC2086
@@ -280,7 +294,7 @@ agent_ensure_node_npm() {
 
     # The official Node builds are glibc binaries, so use the distro package on
     # musl (Alpine) instead of downloading one that cannot execute there.
-    if ${IS_ALPINE}; then
+    if ${IS_ALPINE} || ${IS_ARCH}; then
         agent_install_pkgs nodejs npm
         command -v node >/dev/null 2>&1 \
             && agent_node_at_least 22 19 0 \
@@ -311,6 +325,8 @@ agent_ensure_node_npm() {
             apt-get install -y --no-install-recommends xz-utils >/dev/null 2>&1
         elif command -v apk >/dev/null 2>&1; then
             apk add --update-cache xz >/dev/null 2>&1
+        elif command -v pacman >/dev/null 2>&1; then
+            pacman -S --noconfirm --needed xz >/dev/null 2>&1
         fi
         command -v xz >/dev/null 2>&1 || return 1
     fi
@@ -354,6 +370,9 @@ agent_install_base() {
     if ${IS_ALPINE}; then
         agent_install_pkgs bash curl ca-certificates git unzip zip tar xz \
             ripgrep jq less procps shellcheck openssh-client
+    elif ${IS_ARCH}; then
+        agent_install_pkgs bash curl ca-certificates git unzip zip tar xz \
+            ripgrep jq less procps-ng shellcheck openssh
     else
         agent_install_pkgs bash curl ca-certificates git unzip zip tar xz-utils \
             ripgrep jq less procps shellcheck openssh-client libstdc++6
@@ -364,6 +383,8 @@ agent_install_build_toolchain() {
     agent_step "C build toolchain"
     if ${IS_ALPINE}; then
         agent_install_pkgs build-base pkgconf libjpeg-turbo-dev zlib-dev libpng-dev
+    elif ${IS_ARCH}; then
+        agent_install_pkgs base-devel pkgconf libjpeg-turbo zlib libpng
     else
         agent_install_pkgs build-essential pkg-config libjpeg-dev zlib1g-dev libpng-dev
     fi
@@ -374,6 +395,8 @@ agent_install_python() {
     if ${IS_ALPINE}; then
         agent_install_pkgs python3 py3-pip python3-dev py3-pytest \
             py3-beautifulsoup4 py3-lxml
+    elif ${IS_ARCH}; then
+        agent_install_pkgs python python-pip python-pytest python-beautifulsoup4 python-lxml
     else
         agent_install_pkgs python3 python3-pip python3-venv python3-dev python3-pytest \
             python3-bs4 python3-lxml
@@ -400,6 +423,8 @@ agent_install_php() {
     agent_step "PHP tooling"
     if ${IS_ALPINE}; then
         agent_install_pkgs php php-mbstring php-xml php-curl php-zip php-intl
+    elif ${IS_ARCH}; then
+        agent_install_pkgs php php-intl
     else
         agent_install_pkgs php-cli php-mbstring php-xml php-curl php-zip php-intl
     fi
@@ -424,6 +449,11 @@ agent_install_pdf() {
             texlive-fonts-recommended texlive-science texlive-latexmk \
             poppler ghostscript imagemagick \
             font-noto font-noto-cjk font-liberation font-dejavu
+    elif ${IS_ARCH}; then
+        agent_install_pkgs pandoc-cli texlive-xetex texlive-latexextra \
+            texlive-fontsrecommended texlive-science texlive-binextra \
+            poppler ghostscript imagemagick \
+            noto-fonts noto-fonts-cjk ttf-liberation ttf-dejavu
     else
         agent_install_pkgs pandoc texlive-xetex texlive-latex-extra \
             texlive-fonts-recommended texlive-science latexmk \
@@ -438,6 +468,10 @@ agent_install_tools() {
         agent_install_pkgs fd ctags ast-grep difftastic yq-go xmlstarlet sqlite \
             shfmt taplo github-cli git-lfs direnv just hyperfine \
             make cmake samurai meson pkgconf openssh-client
+    elif ${IS_ARCH}; then
+        agent_install_pkgs fd ctags ast-grep difftastic go-yq xmlstarlet sqlite \
+            shfmt taplo-cli github-cli git-lfs direnv just hyperfine \
+            make cmake ninja meson pkgconf openssh
     else
         agent_install_pkgs fd-find universal-ctags xmlstarlet sqlite3 shfmt \
             direnv git-lfs hyperfine make cmake ninja-build meson pkg-config \
@@ -466,7 +500,7 @@ agent_install_tools() {
 
 agent_install_go() {
     agent_step "Go tooling"
-    if ${IS_ALPINE}; then
+    if ${IS_ALPINE} || ${IS_ARCH}; then
         agent_install_pkgs go gopls golangci-lint
     else
         agent_install_pkgs golang-go
@@ -480,7 +514,7 @@ agent_install_go() {
 
 agent_install_rust() {
     agent_step "Rust tooling"
-    if ${IS_ALPINE}; then
+    if ${IS_ALPINE} || ${IS_ARCH}; then
         agent_install_pkgs rustup
     else
         curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs 2>/dev/null \
@@ -501,6 +535,9 @@ agent_install_c() {
     if ${IS_ALPINE}; then
         agent_install_pkgs clang-extra-tools cppcheck gdb valgrind strace ltrace \
             make cmake samurai pkgconf build-base
+    elif ${IS_ARCH}; then
+        agent_install_pkgs clang cppcheck gdb valgrind strace ltrace \
+            make cmake ninja pkgconf base-devel
     else
         agent_install_pkgs clang clangd clang-format clang-tidy cppcheck \
             gdb valgrind strace ltrace make cmake ninja-build pkg-config \
@@ -512,6 +549,8 @@ agent_install_ruby() {
     agent_step "Ruby tooling"
     if ${IS_ALPINE}; then
         agent_install_pkgs ruby ruby-dev ruby-bundler
+    elif ${IS_ARCH}; then
+        agent_install_pkgs ruby ruby-bundler
     else
         agent_install_pkgs ruby ruby-dev bundler
     fi
@@ -524,6 +563,8 @@ agent_install_lua() {
     agent_step "Lua tooling"
     if ${IS_ALPINE}; then
         agent_install_pkgs lua5.4 lua5.4-dev luarocks lua-language-server stylua luacheck
+    elif ${IS_ARCH}; then
+        agent_install_pkgs lua luarocks lua-language-server stylua luacheck
     else
         agent_install_pkgs lua5.4 lua5.4-dev luarocks
         command -v lua-language-server >/dev/null 2>&1 \

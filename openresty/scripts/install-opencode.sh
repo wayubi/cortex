@@ -30,7 +30,7 @@
 #   -h, --help
 #
 # No flags installs OpenCode and regenerates the model list from Cortex.
-# Supports Debian/Ubuntu (apt) and Alpine (apk). Run as root.
+# Supports Debian/Ubuntu (apt), Alpine (apk) and Arch (pacman). Run as root.
 
 set -u
 
@@ -87,7 +87,7 @@ Toolkits:
   -h, --help
 
 No flags installs OpenCode and regenerates the model list from Cortex.
-Supports Debian/Ubuntu (apt) and Alpine (apk). Run as root.
+Supports Debian/Ubuntu (apt), Alpine (apk) and Arch (pacman). Run as root.
 EOF
 }
 
@@ -128,6 +128,8 @@ load_common() {
             apt-get install -y --no-install-recommends curl ca-certificates >/dev/null 2>&1
         elif command -v apk >/dev/null 2>&1; then
             apk add --update-cache curl ca-certificates >/dev/null 2>&1
+        elif command -v pacman >/dev/null 2>&1; then
+            pacman -S --noconfirm --needed curl ca-certificates >/dev/null 2>&1
         fi
     fi
     tmp="${TMPDIR:-/tmp}/cortex-agent-common.$$.sh"
