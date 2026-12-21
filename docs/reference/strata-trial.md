@@ -26,7 +26,7 @@ Status: dropped for now (owner decision); the fork `robertkarl/UnbiasedStrata` i
    `MODEL_PATH` must be the folder holding the shards, resolved through the HF cache's symlinks (mount the whole
    `models--...` directory, point `MODEL_PATH` at `snapshots/<rev>/UD-Q4_K_XL`).
 2. **Setup works.** It checks the 36 GB of shards (about 8 minutes, nothing downloaded for the model), converts
-   the dense half once and writes 25 GB under `/data` (`/opt/strata-test-data` here).
+   the dense half once and writes 25 GB under `/data` (a scratch folder here).
 3. **Load fails, every time:** `strata generate: native embedding: cannot pin 272 MiB: unknown error, nor place
    it in VRAM`, preceded by `PCIe probe failed -> pcie_frac default 0.55`. The VRAM stays empty. It repeated
    on: cuda13 image; cuda13 plus `--cap-add IPC_LOCK --ipc=host`; cuda12 image plus `--cap-add IPC_LOCK`
@@ -52,5 +52,5 @@ shape as the llama.cpp record (about 92K-token prefill, then 4000 decode tokens)
 
 ## Cleanup
 
-`docker rm -f strata-test`; `rm -rf /opt/strata-test-data` (25 GB); `docker rmi ghcr.io/niko1221/strata:latest-cuda13
+`docker rm -f strata-test`; remove the scratch `/data` folder (25 GB); `docker rmi ghcr.io/niko1221/strata:latest-cuda13
 ghcr.io/niko1221/strata:latest-cuda12` (about 11 GB).

@@ -36,10 +36,12 @@ LUA = ("coordinator.lua", "availability.lua", "cortex.lua", "log.lua", "models_l
 PRISM_MODELS = ("m-prism", "m-prism2")
 RAON_MODELS = ("m-raon", "m-raon2")
 INKLING_MODELS = ("m-inkling", "m-inkling2")
+STRATA_MODELS = ("m-strata", "m-strata2")   # unbiased-strata: not llama.cpp, same router API
 # the extra :8080 routers: (suffix, host, backend key, its models)
 EXTRA = (("pmock", "prism-llama-cpp", "prism_llama_cpp", PRISM_MODELS),
          ("rmock", "raon-llama-cpp", "raon_llama_cpp", RAON_MODELS),
-         ("imock", "inkling-llama-cpp", "inkling_llama_cpp", INKLING_MODELS))
+         ("imock", "inkling-llama-cpp", "inkling_llama_cpp", INKLING_MODELS),
+         ("smock", "unbiased-strata", "unbiased_strata", STRATA_MODELS))
 
 
 def router_of(model):
@@ -78,7 +80,7 @@ def stage(ref, out):
         s = re.sub(r"M\.MODEL_LOAD_TIMEOUT = \d+", "M.MODEL_LOAD_TIMEOUT = 10", s)
         open(pol, "w").write(s)
     for _, host, _, models in EXTRA:
-        with open(os.path.join(out, host.split("-")[0] + "-models.ini"), "w") as fh:
+        with open(os.path.join(out, host.replace("-llama-cpp", "") + "-models.ini"), "w") as fh:
             fh.write("[*]\nctx-size = 4096\n\n" + "".join(f"[{m}]\nhf = x/y\n\n" for m in models))
 
 
@@ -97,7 +99,7 @@ class Stack:
                "--network-alias", host, "-e", "MOCK_8080=" + key,
                "-v", os.path.join(ROOT, "tools", "coord_mock.py") + ":/m.py:ro",
                MOCK_IMAGE, "python", "-u", "/m.py")
-            ini = host.split("-")[0] + "-models.ini"
+            ini = host.replace("-llama-cpp", "") + "-models.ini"
             vols += ["-v", os.path.join(conf_dir, ini) + ":/etc/nginx/" + ini + ":ro"]
         for f in LUA:
             p = os.path.join(conf_dir, f)
@@ -405,12 +407,36 @@ def scenario_inkling_routes_and_switches(stack):
     settle(stack)
 
 
+def scenario_unbiased_strata_routes_and_switches(stack):
+    """unbiased-strata is not a llama.cpp engine (its router.py only speaks the router API), so its host
+    name does not match `*-llama-cpp`: it takes its own models, is unloaded when another router is
+    asked for a model, and its slots and models listing are reached through the internal locations."""
+    print("a UnbiasedStrata model goes to unbiased-strata; leaving it for llama-cpp unloads it")
+    s = Call(stack, time.time(), 8080, "m-strata", 0.1, bot=False)
+    s.start(); s.join()
+    check("a UnbiasedStrata model is served by unbiased-strata", s.status == 200
+          and (s.body or {}).get("backend") == "unbiased_strata", (s.status, s.body))
+    props = stack.get(8080, "/props?model=m-strata2")
+    check("a GET naming it reaches unbiased-strata",
+          props.get("backend") == "unbiased_strata", props)
+    av = stack.get(8080, "/availability")
+    check("availability counts the unbiased_strata backend", "unbiased_strata" in av.get("in_flight", {}), av)
+    models = stack.get(8080, "/v1/models")
+    ids = [m.get("id") for m in (models.get("data") or [])]
+    check("/v1/models lists the loaded model once", ids.count("m-strata") == 1, ids)
+    a = Call(stack, time.time(), 8080, "m-a", 0.1, bot=False)
+    a.start(); a.join()
+    check("back to llama-cpp unloads unbiased-strata", a.status == 200
+          and loaded_on_8080(stack) == {"m-a": "llama_cpp"}, (a.status, loaded_on_8080(stack)))
+    settle(stack)
+
+
 def scenario_mixed_routers_concurrently(stack):
     print("concurrent requests across all :8080 routers all complete, nothing left counted")
     t0 = time.time()
     calls = [Call(stack, t0, 8080, m, 0.3, bot=False, timeout=20)
              for m in ("m-a", "m-prism", "m-raon", "m-inkling", "m-b", "m-prism2",
-                       "m-raon2", "m-inkling2", "m-prism")]
+                       "m-raon2", "m-inkling2", "m-prism", "m-strata", "m-strata2")]
     for c in calls:
         c.start()
     for c in calls:
@@ -597,6 +623,7 @@ def main():
                    scenario_prism_routes_by_model_and_switches,
                    scenario_raon_routes_and_switches_from_another_extra_router,
                    scenario_inkling_routes_and_switches,
+                   scenario_unbiased_strata_routes_and_switches,
                    scenario_mixed_routers_concurrently,
                    scenario_fresh_state_unloads_what_is_resident,
                    scenario_slot_cache_saves_and_restores,

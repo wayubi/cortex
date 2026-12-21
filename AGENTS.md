@@ -24,6 +24,7 @@ resident one through the backend's API. No container is stopped or started for a
 | `prism-llama-cpp` | PrismML's fork: the ternary `PQ2_0`/`PTQ1_0` types and Hadamard runtime Bonsai needs. |
 | `raon-llama-cpp` | KRAFTON's fork for Raon-1 mini (arch `raon1`). Gated repo: `HF_TOKEN` in `compose.override.yml`. |
 | `inkling-llama-cpp` | Unsloth's build for Inkling 2 Mini (arch `inkling2`), from their release tarball. |
+| `unbiased-strata` | UnbiasedStrata (robertkarl/UnbiasedStrata, a Strata fork) for Qwen4-35B-A3B. Not llama.cpp: `unbiased-strata/router.py` speaks the router API and runs one engine process per loaded model. Weights come from the shared HF cache (and the NVMe copies). |
 | `nllb` | Hugging Face NLLB translation (FastAPI). |
 | `model-cache` | Keeps NVMe copies of the models loaded most. Not in the request path. |
 | `pi`, `opencode` | Client agents; their model lists are generated from Cortex at start. |
@@ -89,8 +90,10 @@ router that serves it; a router that is down only drops its own models.
   prunes by age (`SLOT_CACHE_TTL_MIN`) and size (`SLOT_CACHE_KEEP_GB`), then `exec`s `llama-server`.
 
 **Naming.** Compose services use hyphens (`prism-llama-cpp`), Lua keys underscores
-(`prism_llama_cpp`). A router's name is one word before `-llama-cpp`: nginx's internal locations
-match `(?:[a-z0-9]+-)?llama-cpp`. `cortex.ROUTERS` holds each router's key, host and ini;
+(`prism_llama_cpp`). A llama.cpp router's name is one word before `-llama-cpp`: nginx's internal locations
+match `(?:[a-z0-9]+-)?llama-cpp|unbiased-strata`. An engine that is not llama.cpp but speaks the router API (`router.py`:
+`/v1/models`, `/models/load`, `/models/unload`, `/slots`, proxying by the `model` field) is named for itself and added to
+that pattern in all six places in `nginx.conf` (`ollama` and `nllb` are named for themselves too). `cortex.ROUTERS` holds each router's key, host and ini;
 `coordinator.lua` builds its `HOST` table from it, plus `ollama` and `nllb`.
 
 **Adding a llama.cpp router** (a model whose provider needs its own build):
@@ -138,6 +141,13 @@ tags; its `master` is a stale upstream mirror. An archive has no `.git`, so `--v
 **Networks.** `cortex_network` is the compose-managed bridge. A shared network that clients use to
 reach openresty is machine-specific: it goes in `compose.override.yml` (service `networks:` and a
 top-level `external: true`) and must exist before `up`.
+
+**unbiased-strata** (not llama.cpp): `unbiased-strata/models.ini` keys are `router.py`'s (its header lists them; an unknown key
+fails the load, so a llama-server key does not silently do nothing). One engine at a time; loading a model unloads the
+resident one. No slot files, so `slot_cache` is off. Build: `docker compose --profile build build unbiased-strata-build`
+(pinned commit and CUDA 13.3.1 in `compose.yml`/`unbiased-strata/Dockerfile`; the engine's tiled kernels need that toolkit).
+Settings are the project's recipe, **unbenched**; `bench.sh` only `fetch`es for it (it drives llama-server keys the engine
+does not have). Measured once: `docs/reference/unbiasedstrata-trial.md`.
 
 ## Client agents (`pi`, `opencode`)
 
@@ -200,7 +210,7 @@ disk, 4.1 s from its NVMe copy).
 
 ## Benchmarking
 
-`tools/bench.sh` tunes and records llama.cpp router entries: batch, MTP settings, then a benchmark
+`tools/bench.sh` tunes and records llama.cpp router entries (`unbiased-strata` only takes `bench.sh fetch <entry>`, which downloads its weights into the HF cache): batch, MTP settings, then a benchmark
 JSON in `<backend>/models/`. Usage is in its header. **Method and evidence:
 `docs/reference/benchmarking.md`.** What must not break:
 
@@ -283,6 +293,7 @@ cortex/
 ├── llama-cpp/               # Dockerfile (every router's build), slot-cache-entrypoint.sh,
 │                            # models.ini, drafters.json, models/ (bench JSONs)
 ├── prism-llama-cpp/, raon-llama-cpp/, inkling-llama-cpp/   # models.ini, models/
+├── unbiased-strata/         # Dockerfile, router.py (router API shim), models.ini
 ├── nllb/                    # Dockerfile, entrypoint.sh, server.py
 ├── pi/                      # Dockerfile, entrypoint.sh (model sync at start)
 ├── opencode/                # Dockerfile, entrypoint.sh, opencode-pair-url.sh, agents/, commands/

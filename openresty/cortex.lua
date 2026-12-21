@@ -46,6 +46,9 @@ M.ROUTERS = {
     -- Unsloth's prebuilt for Inkling 2 Mini (looped `inkling2` arch)
     { key = "inkling_llama_cpp", host = "inkling-llama-cpp", ini = "/etc/nginx/inkling-models.ini",
       slot_cache = true },
+    -- UnbiasedStrata (robertkarl/UnbiasedStrata): not llama.cpp. One engine process per model behind
+    -- unbiased-strata/router.py, which speaks the router API. No slot files, so no slot cache.
+    { key = "unbiased_strata", host = "unbiased-strata", ini = "/etc/nginx/unbiased-strata-models.ini" },
 }
 M.ROUTER = {}
 for _, r in ipairs(M.ROUTERS) do

@@ -48,7 +48,7 @@ HUB = os.environ.get("HF_HUB", "/root/.cache/huggingface/hub")
 ROUTERS = [u for u in os.environ.get(
     "CORTEX_ROUTERS",
     "http://llama-cpp:8080,http://prism-llama-cpp:8080,http://raon-llama-cpp:8080,"
-    "http://inkling-llama-cpp:8080").split(",") if u]
+    "http://inkling-llama-cpp:8080,http://unbiased-strata:8080").split(",") if u]
 POLL = 5
 RECONCILE_EVERY = 3600
 KEEP_FREE = 50e9           # never let a copy leave less than this free on DIR's filesystem
@@ -89,9 +89,12 @@ def resolve_files(hf, with_mmproj):
     snap = snapshot_dir(repo)
     if not snap:
         return None
-    names = sorted(n for n in os.listdir(snap) if n.lower().endswith(".gguf")
-                   and os.path.islink(os.path.join(snap, n)))
-    mtp = [n for n in names if n.lower().startswith("mtp-")]
+    # the snapshot root, plus a folder named for the quant (Unsloth keeps a larger repo's shards there)
+    dirs = [""] + [n for n in os.listdir(snap) if quant and n.lower() == quant.lower()
+                   and os.path.isdir(os.path.join(snap, n))]
+    names = sorted(os.path.join(d, n) for d in dirs for n in os.listdir(os.path.join(snap, d))
+                   if n.lower().endswith(".gguf") and os.path.islink(os.path.join(snap, d, n)))
+    mtp = [n for n in names if os.path.basename(n).lower().startswith("mtp-")]
     proj = [n for n in names if "mmproj" in n.lower()]
     rest = [n for n in names if n not in mtp and n not in proj]
     if quant:
@@ -143,7 +146,9 @@ def point(link_rel, target):
 
 
 def to_blob(link_rel, sha):
-    point(link_rel, f"../../blobs/{sha}")
+    # snapshots/<rev>/<name> is two levels below the repo folder; a file in a quant folder, three
+    up = "../" * (len(link_rel.split("/")) - 2)
+    point(link_rel, f"{up}blobs/{sha}")
 
 
 def to_copy(link_rel, sha):
@@ -162,11 +167,11 @@ def all_links_into_dir():
         if not os.path.isdir(snaps):
             continue
         for rev in os.listdir(snaps):
-            sd = os.path.join(snaps, rev)
-            for n in os.listdir(sd):
-                p = os.path.join(sd, n)
-                if os.path.islink(p) and os.readlink(p).startswith(DIR + "/"):
-                    out.append((os.path.relpath(p, HUB), os.path.basename(os.readlink(p))))
+            for sd, _, names in os.walk(os.path.join(snaps, rev)):
+                for n in names:
+                    p = os.path.join(sd, n)
+                    if os.path.islink(p) and os.readlink(p).startswith(DIR + "/"):
+                        out.append((os.path.relpath(p, HUB), os.path.basename(os.readlink(p))))
     return out
 
 

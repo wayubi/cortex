@@ -248,6 +248,47 @@ services:
       - "--host"
       - "0.0.0.0"
 
+  unbiased-strata-build:
+    # docker compose --profile build build unbiased-strata-build
+    # UnbiasedStrata (robertkarl/UnbiasedStrata, a PolyStrata/Strata fork), Qwen4 CUDA engine for sm_86, built
+    # from the pinned commit (its llama.cpp submodule is pinned by that commit). Bump the pin deliberately;
+    # the previous image stays tagged for rollback.
+    profiles: ["build"]
+    build:
+      context: ./unbiased-strata
+      dockerfile: Dockerfile
+      args:
+        UNBIASED_COMMIT: "84445bc744e9b513debde956de1e2bc61546efed"
+        CUDA_ARCH: "86"
+        BUILD_JOBS: "16"
+      tags:
+        - "unbiased-strata:84445bc"
+    image: unbiased-strata:latest
+
+  unbiased-strata:
+    # Served on openresty :8080 like the llama.cpp routers: a request whose model is a section of
+    # unbiased-strata/models.ini is routed here (cortex.lua). Not llama.cpp: router.py runs one
+    # UnbiasedStrata engine per loaded model and speaks the router API.
+    runtime: nvidia
+    restart: unless-stopped
+    image: unbiased-strata:latest
+    pull_policy: never
+    networks:
+      - cortex_network
+    volumes:
+      - llama-cpp_data:/root/.cache/huggingface:ro
+      - ./unbiased-strata/models.ini:/models.ini:ro
+      - /opt/cortex-models:/opt/cortex-models:ro
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      core:
+        soft: 0
+        hard: 0
+
   ollama:
     image: ollama/ollama
     restart: unless-stopped
@@ -302,6 +343,7 @@ services:
       - ./prism-llama-cpp/models.ini:/etc/nginx/prism-models.ini:ro
       - ./raon-llama-cpp/models.ini:/etc/nginx/raon-models.ini:ro
       - ./inkling-llama-cpp/models.ini:/etc/nginx/inkling-models.ini:ro
+      - ./unbiased-strata/models.ini:/etc/nginx/unbiased-strata-models.ini:ro
       # raw client tooling for `curl URL | sh` install workflows
       - ./openresty/scripts:/etc/nginx/scripts:ro
     # clients reach it on the published ports, or on a shared docker network

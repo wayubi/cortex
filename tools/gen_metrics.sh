@@ -12,7 +12,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/full-metrics.md"
-BACKENDS="llama-cpp prism-llama-cpp raon-llama-cpp inkling-llama-cpp"   # same list as tools/bench.sh BENCH_BACKENDS
+BACKENDS="llama-cpp prism-llama-cpp raon-llama-cpp inkling-llama-cpp unbiased-strata"   # same list as tools/bench.sh BENCH_BACKENDS
 
 python3 - "$ROOT" "$OUT" $BACKENDS << 'PYEOF'
 import json, os, re, sys
