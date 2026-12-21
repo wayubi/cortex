@@ -10,7 +10,10 @@ per value, through openresty :8080 like any client. Each candidate is loaded, wa
   - decode: 3 requests of a short prompt, 800 generated tokens; median tokens/s
   - determinism: one fixed greedy prompt; its output hash is compared with the first candidate's (a warning only)
 Gates (never relaxed): a candidate fails if the request errors, the engine log shows an out-of-memory or load
-failure, or its decode median is below 95% of the first candidate's. The sweep climbs while prefill gains at least
+failure, or its decode median is below 95% of the first candidate's. The log gate is scoped to the candidate's
+own run (from its start time, not a fixed window) and ignores a frontend's benign "unknown model architecture"
+fallback — a "failed to load model" followed by "retrying with general.architecture overridden" is a
+vocabulary-only retry the frontend does before the strata engine loads the model natively (inkling2). The sweep climbs while prefill gains at least
 3% over the best passing value, and stops at the first failure or smaller gain. If 1024 itself fails it
 descends (512, 256, 128). The winner is written to the entry as `prompt-batch = N` and the record to
 <backend>/models/<entry>.json (the llama.cpp record layout, so tools/gen_metrics.sh picks it up). models.ini is restored if the run is interrupted.
@@ -62,7 +65,9 @@ def set_key(ini, name, key, value):
         else:
             new.append(l)
     if not done:
-        new.append("%-14s = %s" % (key, value))
+        # insert above the section's trailing comments, so a key never lands below a comment block
+        idx = max((i for i, l in enumerate(lines) if l.strip() and not l.lstrip().startswith(";")), default=-1)
+        new.insert(idx + 1, "%-14s = %s" % (key, value))
     text = text[:m.start(2)] + "\n".join(new) + text[m.end(2):]
     write_ini(ini, text)
 
@@ -110,7 +115,7 @@ def long_prompt(ctx):
 def measure(model, ctx, batch):
     res = {"prompt_batch": batch, "ok": False}
     t0 = time.time()
-    since = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
+    since = int(t0)   # epoch: the log gate below reads only this candidate's run
     try:
         restart()
         call(model, "Say hello.", 16)
@@ -130,7 +135,13 @@ def measure(model, ctx, batch):
         res["ok"] = True
     except Exception as e:
         res["reason"] = repr(e)[:200]
-    bad = sh("docker logs --since 10m %s 2>&1 | grep -E -i 'no VRAM|out of memory|cudaMalloc|CUDA error|terminate called|failed to load|engine exited|exited with' | tail -3" % CONTAINER).stdout.strip()
+    logs = sh("docker logs --since %d %s 2>&1" % (since, CONTAINER)).stdout
+    lines = logs.splitlines()
+    hits = [l for i, l in enumerate(lines)
+            if re.search(r"(?i)no VRAM|out of memory|cudaMalloc|CUDA error|terminate called|failed to load|engine exited|exited with", l)
+            # benign only when the retry follows it closely; any other load failure still counts
+            and not ("failed to load model" in l and any("retrying with general.architecture overridden" in n for n in lines[i + 1:i + 4]))]
+    bad = "\n".join(hits[-3:])
     if res["ok"] and bad:
         res["ok"], res["reason"] = False, "engine log: " + bad.replace("\n", " | ")[:200]
     elif not res["ok"] and bad:

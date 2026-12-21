@@ -24,7 +24,7 @@ resident one through the backend's API. No container is stopped or started for a
 | `prism-llama-cpp` | PrismML's fork: the ternary `PQ2_0`/`PTQ1_0` types and Hadamard runtime Bonsai needs. |
 | `raon-llama-cpp` | KRAFTON's fork for Raon-1 mini (arch `raon1`). Gated repo: `HF_TOKEN` in `compose.override.yml`. |
 | `inkling-llama-cpp` | Unsloth's build for Inkling 2 Mini (arch `inkling2`), from their release tarball. |
-| `unbiased-strata` | UnbiasedStrata (robertkarl/UnbiasedStrata, a Strata fork) for Qwen4-35B-A3B. Not llama.cpp: `unbiased-strata/router.py` speaks the router API and runs one engine process per loaded model. Weights come from the shared HF cache (and the NVMe copies). |
+| `unbiased-strata` | UnbiasedStrata (robertkarl/UnbiasedStrata, a Strata fork) for Qwen4-35B-A3B and Inkling 2 Mini. Not llama.cpp: `unbiased-strata/router.py` speaks the router API and runs one engine process per loaded model. Weights come from the shared HF cache (and the NVMe copies). |
 | `nllb` | Hugging Face NLLB translation (FastAPI). |
 | `model-cache` | Keeps NVMe copies of the models loaded most. Not in the request path. |
 | `pi`, `opencode` | Client agents; their model lists are generated from Cortex at start. |

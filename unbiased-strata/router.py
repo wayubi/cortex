@@ -25,7 +25,8 @@ Preset keys (anything else fails the load with a message, rather than being igno
   engine-args            extra engine options, one shell-quoted string
   frontend-args          extra unbiased-strata (llama-server) options, one shell-quoted string
   temp, top-k, top-p, min-p   front-end sampling defaults
-  reasoning              off: chat template thinking disabled; on: model default
+  reasoning              off: thinking disabled (--reasoning off; the chat-template kwarg is deprecated
+                         and ignored); on: model default
 """
 import http.client
 import http.server
@@ -141,7 +142,7 @@ class Model:
             if p.get(k):
                 front += ["--" + k, p[k]]
         if p.get("reasoning", "").lower() == "off":
-            front += ["--chat-template-kwargs", '{"enable_thinking":false}']
+            front += ["--reasoning", "off"]
         front += shlex.split(p.get("frontend-args", ""))
         eng = []
         if p.get("ctx-size"):
