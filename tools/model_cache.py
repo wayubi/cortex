@@ -308,6 +308,12 @@ def reconcile(state):
             ok = False   # a newer revision was downloaded; this copy is stale
         if ok:
             wanted.update({f["sha"]: True for f in s["files"]})
+            # a download (bench.sh fetch, hf download) re-creates the snapshot links on the model disk's blobs
+            for f in s["files"]:
+                link = os.path.join(HUB, f["link"])
+                if os.readlink(link) != copy_path(f["sha"]):
+                    to_copy(f["link"], f["sha"])
+                    log(f"reconcile: {f['link']} pointed back at its copy in {DIR}")
         else:
             for f in s["files"]:
                 if os.path.islink(os.path.join(HUB, f["link"])):
