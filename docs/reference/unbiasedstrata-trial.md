@@ -81,7 +81,9 @@ Built and deployed after the trial (image `unbiased-strata:84445bc`; openresty a
 - A request for `qwen-4-35b-a3b-q4-128k` (llama-cpp) afterwards logged `unload` in the router, left no engine
   process, and llama-cpp loaded and answered.
 - model-cache logged the load (`load 1/3`, `SSD`): it reads `--hf-repo` from the router's status. It copies the files to
-  `/opt/cortex-models` on the third load within 7 days; the copy and the repointed links were **not** observed yet.
+  `/opt/cortex-models` on the third load within 7 days (loads of the same file by llama-cpp count too). Observed: the third load
+  promoted both shards, the snapshot links in the quant folder now point at the NVMe copies, and the next two loads
+  (the think entry, twice) were logged `NVMe`. Whether the engine's reads came from the NVMe was not measured separately.
 - Offline: `tools/test_coordinator.py` passes (a mock and a scenario for the new router).
 
 ## Next steps if pursued
