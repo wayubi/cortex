@@ -111,16 +111,33 @@ loading models; one benchmark at a time; never judge a setting by one run.
   It then repoints the snapshot links, including the ones in the quant folder. Whether the engine's reads really come
   from the fast disk was not measured separately.
 
-## 6. What `bench.sh` can and cannot do for this backend
+## 6. What `bench.sh` does for this backend
 
-- `tools/bench.sh fetch <entry>` downloads the entry's `hf` repo and quant into the shared HF cache (the same files
-  llama-cpp uses). It selects `.gguf` files only, so Strata's `.strata` packs are not fetchable by it yet.
-- Every other command refuses this backend, because it tunes llama-server keys (`batch-size`, `ubatch-size`, `spec-*`),
-  reads a llama.cpp router's log, and writes records in that format.
-- A sweep tool for this engine would be a separate path: it sets `engine-args` per candidate in a scratch copy of the
-  entry, restarts the router, runs the section 4 workloads through `:8080`, applies the section 4 gates and writes a
-  record. It does not exist. Work orders live in `tracker/work-orders/` (see `AGENTS.md`); this document is the source
-  for one.
+`tools/bench.sh fetch|batch|all <entry>` (an entry is a section of `unbiased-strata/models.ini`; the backend is detected
+from the name). Every other command is refused, because the llama.cpp tuning drives llama-server keys the engine lacks.
+- `fetch` downloads the entry's `hf` repo and quant (`.gguf` files only; Strata's `.strata` packs are not fetchable) into the
+  shared HF cache, pinned to the commit already cached.
+- `batch` and `all` run `fetch`, then `tools/strata_bench.py`: the prompt-batch sweep from section 9, automated. It tries
+  1024 (the engine default), 2048, 4096, 8192, one router restart each, through openresty `:8080`. Per candidate: a warm-up,
+  3 short decodes, 2 long prefills (70% of the entry's `ctx-size`) and a fixed greedy prompt whose output hash is compared.
+  Gates: a request error, an out-of-memory or load failure in the engine log, or decode below 95% of the first candidate
+  rejects a candidate; the climb stops at the first rejection or a prefill gain under 3%. If 1024 does not load it
+  descends (512, 256, 128). The winner is written to the entry as `prompt-batch = N` and the sweep to
+  `unbiased-strata/models/<entry>.json`, in the llama.cpp record layout (`speed`, `mtp`, `hardware`, `discover.ladder`), so `tools/gen_metrics.sh` lists it in `full-metrics.md`; `models.ini` is restored on interruption. It holds `bench.sh`'s usual lock.
+- **Families:** entries that differ only in `temp`, `top-k`, `top-p`, `min-p` and `reasoning` run the same engine with the
+  same memory use, so they share a prompt-batch. The first such entry in the ini is the head; only it is swept, and its
+  value and a full copy of its record (`inherited_from`; the sibling's own sampling and `reasoning` in `config`) go to the siblings. Naming a sibling copies from a head that already
+  has a record, without the GPU, or sweeps the head first. `--no-inherit` sweeps the named entry on its own. A different
+  `hf`, `ctx-size`, `kv`, `threads` or `engine-args` makes a separate family. (Tested on the ini and the copy step; the
+  Qwen4 think entry's record was written by that copy.)
+- For a new model: add an entry (`hf`, `ctx-size`, `kv`, a unique name), then `tools/bench.sh all <entry>`. The sweep
+  needs about 4 minutes per candidate and takes the GPU.
+- **Verified once** (2026-12-21, the Qwen4 entry): it picked 2048 (prefill 1349 against 1197 tok/s at the default,
+  decode 74.5 against 71.7), matching the manual A/B. **Greedy output on the fixed prompt was not identical across batch
+  sizes** (three different hashes for 1024, 2048 and 4096; the sweep only warns). Different chunking changes the
+  floating-point order, so some difference is expected; whether it matters for quality was not examined.
+- Only `prompt-batch` is swept. The other options in section 9 (cold-lut, drafter, threads and so on) had no worthwhile
+  effect on this model, but a different model could behave differently; adding them to the sweep is future work.
 
 ## 7. Open question: disk activity on the slow data disk
 

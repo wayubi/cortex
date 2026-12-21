@@ -25,7 +25,8 @@
 # (prism-llama-cpp/models.ini, the PrismML fork), raon-llama-cpp
 # (raon-llama-cpp/models.ini, KRAFTON's fork for Raon) and inkling-llama-cpp
 # (inkling-llama-cpp/models.ini, Unsloth's build for Inkling 2) are benchable; unbiased-strata
-# (unbiased-strata/models.ini, UnbiasedStrata for Qwen4: not llama.cpp) takes only `fetch`; ollama and nllb
+# (unbiased-strata/models.ini, UnbiasedStrata for Qwen4: not llama.cpp) takes `fetch`, `batch` and `all`
+# (fetch, then tools/strata_bench.py finds its prompt-batch); ollama and nllb
 # are stubs (no benchmark support yet). The subcommands pick the backend from the
 # model names given; the interactive menu asks; --backend=<name> (or env
 # BENCH_BACKEND) forces one. Requests always go through openresty :8080, which
@@ -63,9 +64,12 @@ LOG_FILE="$LOG_DIR/bench_$(date +%Y%m%d-%H%M).log"
 # Every engine below reads INI / MODELS_DIR / SERVICE / DOCKER_LOG, so selecting
 # a backend is only setting these four.
 BENCH_BACKENDS="llama-cpp prism-llama-cpp raon-llama-cpp inkling-llama-cpp unbiased-strata"
-# Backends that are not llama.cpp: bench.sh can only `fetch` their weights into the shared HF cache. The tuning
-# (batch/ubatch/MTP, residency, ctxmax) drives llama-server keys they do not have.
-FETCH_ONLY_BACKENDS="unbiased-strata"
+# Backends that are not llama.cpp (a router.py in front of another engine). The llama.cpp tuning (batch/ubatch/MTP,
+# residency, ctxmax) drives llama-server keys they do not have, so they take only:
+#   fetch <names>   download the weights into the shared HF cache
+#   batch <names>   fetch, then find the engine's prompt-batch (tools/strata_bench.py; record in <backend>/models/)
+#   all <names>     the same as batch (the whole suite for these backends)
+NON_LLAMA_BACKENDS="unbiased-strata"
 STUB_BACKENDS="ollama nllb"     # in cortex, but bench.sh has no engine for them yet
 BACKEND="" INI="" MODELS_DIR="" SERVICE="" DOCKER_LOG=""
 use_backend() {
@@ -2230,7 +2234,7 @@ fetch_weights() {
     log "  $M: download stopped or failed (rc $RC) — run [d]ownload again to resume"
     return 1
   fi
-  case " $FETCH_ONLY_BACKENDS " in
+  case " $NON_LLAMA_BACKENDS " in
     *" $BACKEND "*) log "  $M: could not resolve its files from the Hugging Face API (is hf in models.ini a repo:quant?)"; return 1 ;;
   esac
   log "  $M: could not resolve its files — falling back to an online load"
@@ -6949,14 +6953,17 @@ elif [ "$#" -eq 0 ]; then
   fi
 fi
 lshow "  Backend: $BACKEND ($INI)"
-case " $FETCH_ONLY_BACKENDS " in
+case " $NON_LLAMA_BACKENDS " in
   *" $BACKEND "*)
-    if [ "${1:-}" != "fetch" ]; then
-      echo "ERROR: $BACKEND is not a llama.cpp router; bench.sh can only fetch its weights:"
-      echo "       tools/bench.sh fetch <model names from $BACKEND/models.ini>"
-      echo "       (its one measured run is in docs/reference/unbiasedstrata-trial.md)"
-      exit 1
-    fi ;;
+    case "${1:-}" in
+      fetch|batch|all) [ "$#" -ge 2 ] || { echo "ERROR: name the model(s): tools/bench.sh ${1:-all} <names from $BACKEND/models.ini>"; exit 1; } ;;
+      *)
+        echo "ERROR: $BACKEND is not a llama.cpp router; bench.sh takes only these commands for it:"
+        echo "       tools/bench.sh fetch <names>   download the weights"
+        echo "       tools/bench.sh all <names>     fetch, then find the best prompt-batch (also: batch)"
+        echo "       (names are sections of $BACKEND/models.ini; method: docs/reference/unbiasedstrata-tuning.md)"
+        exit 1 ;;
+    esac ;;
 esac
 
 # ── One run at a time ──
@@ -7155,6 +7162,23 @@ if [ "$BATCH_ONLY" -eq 1 ] && [ "$CMD" != "bisect" ] && [ "$CMD" != "batch" ]; t
   echo "ERROR: --no-confirm/--batch-only applies only to bisect and batch"
   exit 1
 fi
+case " $NON_LLAMA_BACKENDS " in
+  *" $BACKEND "*)
+    case "$CMD" in
+      batch|all)
+        FAILED=0
+        for m in "$@"; do
+          grep -qxF "[$m]" "$INI" || { echo "ERROR: [$m] is not in $INI"; FAILED=$((FAILED + 1)); continue; }
+          lshow ""
+          lshow "=== ${CMD^^}: $m ($BACKEND) ==="
+          fetch_model "$m" || { FAILED=$((FAILED + 1)); continue; }
+          BENCH_INI_MARK="$INI_LOADED_MARK" python3 "$ROOT/tools/strata_bench.py" $([ "$INHERIT_MODE" -eq 0 ] && echo --no-inherit) "$INI" "$ROOT/$BACKEND/models" "$m" \
+            || FAILED=$((FAILED + 1))
+        done
+        [ "$FAILED" -eq 0 ] || exit 1
+        exit 0 ;;
+    esac ;;
+esac
 case "$CMD" in
   all)
     MODEL_IDXS=$(resolve_models "$@")

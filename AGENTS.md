@@ -146,8 +146,10 @@ top-level `external: true`) and must exist before `up`.
 fails the load, so a llama-server key does not silently do nothing). One engine at a time; loading a model unloads the
 resident one. No slot files, so `slot_cache` is off. Build: `docker compose --profile build build unbiased-strata-build`
 (pinned commit and CUDA 13.3.1 in `compose.yml`/`unbiased-strata/Dockerfile`; the engine's tiled kernels need that toolkit).
-Settings are the project's recipe, **unbenched**; `bench.sh` only `fetch`es for it (it drives llama-server keys the engine
-does not have). Measured once: `docs/reference/unbiasedstrata-trial.md`.
+Settings are the project's recipe except `prompt-batch`, which `tools/bench.sh all <entry>` finds per entry
+(`tools/strata_bench.py`: fetch, then a prompt-batch sweep with decode and log gates, a record in
+`unbiased-strata/models/`, the llama.cpp layout; entries differing only in sampling or `reasoning` inherit the head's value). Its llama.cpp tuning (batch, MTP, residency) does not apply, so only `fetch`, `batch` and
+`all` run for it. Results and the other options tried: `docs/reference/unbiasedstrata-tuning.md`.
 
 ## Client agents (`pi`, `opencode`)
 
@@ -210,7 +212,7 @@ disk, 4.1 s from its NVMe copy).
 
 ## Benchmarking
 
-`tools/bench.sh` tunes and records llama.cpp router entries (`unbiased-strata` only takes `bench.sh fetch <entry>`, which downloads its weights into the HF cache): batch, MTP settings, then a benchmark
+`tools/bench.sh` tunes and records llama.cpp router entries (`unbiased-strata` takes `fetch`, `batch` and `all`: weights into the HF cache, then its prompt-batch sweep): batch, MTP settings, then a benchmark
 JSON in `<backend>/models/`. Usage is in its header. **Method and evidence:
 `docs/reference/benchmarking.md`.** What must not break:
 
@@ -293,12 +295,12 @@ cortex/
 ├── llama-cpp/               # Dockerfile (every router's build), slot-cache-entrypoint.sh,
 │                            # models.ini, drafters.json, models/ (bench JSONs)
 ├── prism-llama-cpp/, raon-llama-cpp/, inkling-llama-cpp/   # models.ini, models/
-├── unbiased-strata/         # Dockerfile, router.py (router API shim), models.ini
+├── unbiased-strata/         # Dockerfile, router.py (router API shim), models.ini, models/ (bench JSONs)
 ├── nllb/                    # Dockerfile, entrypoint.sh, server.py
 ├── pi/                      # Dockerfile, entrypoint.sh (model sync at start)
 ├── opencode/                # Dockerfile, entrypoint.sh, opencode-pair-url.sh, agents/, commands/
 ├── tools/                   # bench.sh, find_drafter.py, gen_metrics.sh, hf_fetch.sh, model_cache.py,
-│                            # test_coordinator.py, coord_mock.py
+│                            # strata_bench.py, test_coordinator.py, coord_mock.py
 ├── docs/                    # reference/ (tracked), sessions/ (git-ignored)
 └── tracker/                 # plans/, issues/, work-orders/
 ```

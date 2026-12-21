@@ -20,6 +20,7 @@ Preset keys (anything else fails the load with a message, rather than being igno
   hf, hf-file            Hugging Face repo[:quant] / a file name in the repo; resolved offline in the HF cache
   ctx-size               engine --max-context
   kv, threads            engine --kv, --threads
+  prompt-batch           engine --prompt-batch (prompt tokens read at a time; tools/bench.sh finds it per model)
   engine                 engine binary beside unbiased-strata (default strata-poly-qwen4)
   engine-args            extra engine options, one shell-quoted string
   frontend-args          extra unbiased-strata (llama-server) options, one shell-quoted string
@@ -45,7 +46,7 @@ PORT = int(os.environ.get("PORT", "8080"))
 CHILD = ("127.0.0.1", int(os.environ.get("CHILD_PORT", "8090")))
 LOAD_TIMEOUT = int(os.environ.get("LOAD_TIMEOUT", "900"))
 STOP_TIMEOUT = 60
-KEYS = {"hf", "hf-file", "ctx-size", "kv", "threads", "engine", "engine-args", "frontend-args",
+KEYS = {"hf", "hf-file", "ctx-size", "kv", "threads", "prompt-batch", "engine", "engine-args", "frontend-args",
         "temp", "top-k", "top-p", "min-p", "reasoning"}
 HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "host",
        "proxy-authenticate", "proxy-authorization"}
@@ -149,6 +150,8 @@ class Model:
             eng += ["--kv", p["kv"]]
         if p.get("threads"):
             eng += ["--threads", p["threads"]]
+        if p.get("prompt-batch"):
+            eng += ["--prompt-batch", p["prompt-batch"]]
         eng += shlex.split(p.get("engine-args", ""))
         return front + ["--"] + eng, ""
 
