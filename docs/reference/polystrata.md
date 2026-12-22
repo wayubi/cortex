@@ -68,7 +68,16 @@ Decode tok/s on the three short prompts, served sampling; in brackets the gain o
 
 Both entries: `prompt-batch` 2048, about 11.6 GB of VRAM at peak. The batch sweep, on one greedy essay prompt with
 `dflash2`, decoded at 88 tok/s (Qwen4) and 38 tok/s (Inkling). Inkling's 38 is below its `none` figure above, on a
-different prompt and sampling: whether the drafter slows that kind of output is unmeasured. The greedy output hash
+different prompt and sampling. The greedy output hash
 differed between batch sizes on both models (a warning, not a gate).
+
+The same essay prompt run again on Inkling, three served and two greedy requests each: `none` 49.1 and 49.3 tok/s,
+`dflash2` 46.5 and 47.0 (about 5% slower). The sweep's 38 did not recur, and why it was low is not known.
+
+**Expert profiles.** The engine loads its built-in profile for Qwen4 by itself; Inkling gets none. PolyStrata's setup
+would pass `terminal/data/expert-profile-inkling-mini.txt` (looped layers 6-17 weighted three times the others) with
+`--expert-profile`. Tried on 2026-12-21 against an empty profile, two rounds of the three prompts after a load: 46.5 and
+48.9 tok/s with it, 46.2 and 50.5 without, prefill of 24K tokens 761 and 765 tok/s. No difference beyond the spread
+between runs, so it is not loaded. PolyStrata's other Qwen4 file (`terminal/data/expert-profile-qwen4.txt`) is untested.
 
 Not done: tuning of `kv`, threads or `engine-args`, the persisted expert profile, and slot saving across model swaps.
