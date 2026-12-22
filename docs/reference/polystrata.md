@@ -40,8 +40,35 @@ thinking and which would turn MTP off. A request can still name a lower `reasoni
 
 ## Benchmark method
 
-`tools/bench.sh all <entry>` runs the `prompt-batch` sweep; the method and its gates are in the header of
+`tools/bench.sh all <entry>` first compares drafters and writes the winner to the entry as `drafter`, then runs the
+`prompt-batch` sweep; `batch` runs only the sweep. The method and its gates are in the header of
 `tools/strata_bench.py`.
 
-Not done: a `prompt-batch` sweep or any tuning on this engine, a run of `tools/strata_bench.py` against it, the
-persisted expert profile, DFlash2, and slot saving across model swaps.
+| Model | Candidates |
+|---|---|
+| Qwen4-35B-A3B | `none`, `mtp` (built in), `dflash2` |
+| Inkling 2 Mini | `none`, `dflash2`, `dspark` |
+
+The external drafters, with their expected sizes and checksums, are `DRAFTERS` in `poly-strata/router.py` (from
+PolyStrata's setup). `bench.sh all` downloads the ones it compares; `bench.sh fetch` downloads the one an entry names.
+The comparison measures decode speed on short prompts; the long prompt of each candidate is a memory gate and reports
+prefill, but writing speed after a long context is not compared.
+Replies are capped at 1200 tokens, so a thinking model may spend much of one reasoning.
+
+### Results, 2026-12-21 (RTX 3060 12 GB, 128K, `bench.sh all`)
+
+Decode tok/s on the three short prompts, served sampling; in brackets the gain over `none`.
+
+| Drafter | Qwen4 | Inkling 2 Mini |
+|---|---|---|
+| `none` | 60.9 | 46.6 |
+| `mtp` | 80.5 (+32%) | |
+| `dflash2` | 97.6 (+60%), kept | 50.7 (+9%), kept |
+| `dspark` | | 47.0 (+1%) |
+
+Both entries: `prompt-batch` 2048, about 11.6 GB of VRAM at peak. The batch sweep, on one greedy essay prompt with
+`dflash2`, decoded at 88 tok/s (Qwen4) and 38 tok/s (Inkling). Inkling's 38 is below its `none` figure above, on a
+different prompt and sampling: whether the drafter slows that kind of output is unmeasured. The greedy output hash
+differed between batch sizes on both models (a warning, not a gate).
+
+Not done: tuning of `kv`, threads or `engine-args`, the persisted expert profile, and slot saving across model swaps.

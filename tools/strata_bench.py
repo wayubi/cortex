@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
-"""Prompt-batch sweep for one entry of poly-strata/models.ini (called by tools/bench.sh batch|all).
+"""Drafter comparison and prompt-batch sweep for one entry of poly-strata/models.ini (called by tools/bench.sh).
 
-usage: strata_bench.py [--no-inherit] <models.ini> <models dir> <entry>
+usage: strata_bench.py [--drafters] [--no-inherit] <models.ini> <models dir> <entry>
+       strata_bench.py --fetch <models.ini> <models dir> <entry>      (download the entry's external drafter)
+
+--drafters (bench.sh all) first picks the entry's `drafter`, at its current prompt-batch: none, the built-in MTP
+(Qwen4) and each external drafter (router.py DRAFTERS, downloaded first). Each gets a restart, the same warm-up, then
+3 rounds of three prompts (code, prose, agent) with the entry's own sampling and a fixed seed per round, and one long
+prompt as the memory gate. A drafter is kept only if it drafted, its decode rate is over 2% above `none`, and its
+slowest round beats the fastest round of `none`; the fastest such drafter wins, else `drafter = none`.
 
 For the entry it tries --prompt-batch 1024, 2048, 4096, 8192 (the engine's default is 1024), one router restart
 per value, through openresty :8080 like any client. Each candidate is loaded, warmed up, then measured:
@@ -23,6 +30,10 @@ About the backend: docs/reference/polystrata.md."""
 import hashlib, json, os, re, statistics as st, subprocess, sys, time, urllib.request, uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(ROOT, "poly-strata"))
+import router   # DRAFTERS and resolve_model, against the host's HF cache
+router.HUB = os.path.join(ROOT, ".local", "llama-cpp_data", "hub")
 URL = "http://localhost:8080/v1/chat/completions"
 SERVICE, CONTAINER = "poly-strata", "cortex-poly-strata-1"
 UP = [1024, 2048, 4096, 8192]
@@ -31,6 +42,13 @@ MIN_GAIN, DECODE_FLOOR = 1.03, 0.95
 FAIL_PAT = re.compile(r"no VRAM|out of memory|cudaMalloc|CUDA error|terminate called|failed to load|engine exited|exited with", re.I)
 SHORT = "Write a long, detailed essay about the history of computing."
 FIXED = "List the planets of the solar system in order from the sun, one per line, with one fact each."
+PROMPTS = [
+    ("code", "Write a Python class for an LRU cache with a time-to-live, with type hints and unit tests."),
+    ("prose", "Explain to a new colleague how a web request travels from a browser to a database and back."),
+    ("agent", "A service restarts every few minutes. Lay out, step by step, the shell commands you would run to find "
+              "the cause, what each output would tell you, and how you would fix the three most likely causes."),
+]
+ROUNDS, DRAFT_TOKENS, MIN_REPLY, DRAFT_GAIN = 3, 1200, 100, 1.02
 
 
 def log(*a):
@@ -82,9 +100,11 @@ def restart():
     time.sleep(6)
 
 
-def call(model, prompt, max_tokens, tag=True, timeout=1800):
-    body = {"model": model, "temperature": 0, "max_tokens": max_tokens, "cache_prompt": False, "ignore_eos": True,
+def call(model, prompt, max_tokens, tag=True, timeout=1800, seed=None):
+    """One chat request. Greedy, unless `seed` is given: then the entry's own sampling applies, as for a client."""
+    body = {"model": model, "max_tokens": max_tokens, "cache_prompt": False,
             "messages": [{"role": "user", "content": ("[run %s]\n" % uuid.uuid4().hex[:8] if tag else "") + prompt}]}
+    body.update({"seed": seed} if seed is not None else {"temperature": 0, "ignore_eos": True})
     req = urllib.request.Request(URL, json.dumps(body).encode(),
                                  {"Content-Type": "application/json", "X-Cortex-No-Slot-Cache": "1"})
     d = json.load(urllib.request.urlopen(req, timeout=timeout))
@@ -92,6 +112,7 @@ def call(model, prompt, max_tokens, tag=True, timeout=1800):
     return {"ptok": d["usage"]["prompt_tokens"], "ntok": d["usage"]["completion_tokens"], "pp": round(t.get("prompt_per_second", 0), 1),
             "tg": round(t.get("predicted_per_second", 0), 1),
             "acc": round(t["draft_n_accepted"] / t["draft_n"], 3) if t.get("draft_n") else None,
+            "dn": t.get("draft_n") or 0, "da": t.get("draft_n_accepted") or 0,
             # thinking entries answer in reasoning_content first: the hash needs both
             "text": (d["choices"][0]["message"].get("reasoning_content") or "") + (d["choices"][0]["message"].get("content") or "")}
 
@@ -116,6 +137,7 @@ def measure(model, ctx, batch):
     since = int(t0)   # epoch: the log gate below reads only this candidate's run
     try:
         restart()
+        since = int(time.time())   # not the previous engine's shutdown lines
         call(model, "Say hello.", 16)
         res["load_s"] = round(time.time() - t0, 1)
         info = sh("docker logs --since 5m %s 2>&1" % CONTAINER).stdout
@@ -134,6 +156,11 @@ def measure(model, ctx, batch):
         res["ok"] = True
     except Exception as e:
         res["reason"] = repr(e)[:200]
+    return gate(res, since)
+
+
+def gate(res, since):
+    """Fail the candidate on an out-of-memory or load failure in its own part of the engine log."""
     logs = sh("docker logs --since %d %s 2>&1" % (since, CONTAINER)).stdout
     hits = [l for l in logs.splitlines() if FAIL_PAT.search(l)]
     bad = "\n".join(hits[-3:])
@@ -144,7 +171,131 @@ def measure(model, ctx, batch):
     return res
 
 
-SAMPLING_KEYS = {"temp", "top-k", "top-p", "min-p", "reasoning"}
+SAMPLING_KEYS = {"temp", "top-k", "top-p", "min-p", "presence-penalty", "reasoning", "reasoning-effort"}
+TUNED_KEYS = {"prompt-batch", "drafter"}   # set by this script, on the head and then its siblings
+
+
+def current_drafter(kv):
+    return kv.get("drafter") or ("mtp" if kv.get("arch") == "qwen4exp" else "none")
+
+
+def drafter_candidates(kv):
+    builtin = ["mtp"] if kv.get("arch") == "qwen4exp" else []
+    return ["none"] + builtin + list(router.DRAFTERS.get((kv.get("hf") or "").partition(":")[0], {}))
+
+
+def fetch_drafter(kv, kind):
+    """Download and verify an external drafter; raises if it cannot be had. `none` and `mtp` need nothing."""
+    repo = (kv.get("hf") or "").partition(":")[0]
+    if kind not in router.DRAFTERS.get(repo, {}):
+        return
+    drepo, files = router.DRAFTERS[repo][kind]
+    have = lambda n, size: (lambda p: p and os.path.getsize(p) == size)(router.resolve_model(drepo, n)[0])
+    missing = [n for n, size, _ in files if not have(n, size)]
+    if missing:
+        log("downloading %s: %s" % (drepo, " ".join(missing)))
+        if subprocess.run([os.path.join(ROOT, "tools", "hf_fetch.sh"), drepo] + missing, cwd=ROOT).returncode:
+            raise RuntimeError("download of %s failed" % drepo)
+    for name, size, sha in files:
+        path = router.resolve_model(drepo, name)[0]
+        if not path or os.path.getsize(path) != size:
+            raise RuntimeError("%s of %s is not the expected file" % (name, drepo))
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                h.update(block)
+        if h.hexdigest() != sha:
+            raise RuntimeError("%s of %s: sha256 mismatch" % (name, drepo))
+
+
+def engine_cmdline():
+    r = sh("docker exec %s sh -c 'for f in /proc/[0-9]*/cmdline; do tr \"\\0\" \" \" < $f; echo; done'" % CONTAINER)
+    return next((l for l in r.stdout.splitlines() if l.startswith("/opt/poly/bin/strata-poly ")), "")
+
+
+def check_engine(drafter):
+    """The running engine really has this candidate's flags (a drafted token count cannot tell DFlash2 from MTP)."""
+    line = engine_cmdline()
+    words = line.split()
+    model = words[words.index("--draft-model") + 1] if "--draft-model" in words else ""
+    if drafter == "none":
+        ok = "--no-draft" in words and not model
+    elif drafter == "mtp":
+        ok = "--no-draft" not in words and not model
+    else:
+        kind = drafter if drafter != "dflash2" else "DFlash2"
+        ok = "--no-draft" not in words and bool(model) and (kind.lower() in model.lower())
+    if not ok:
+        raise RuntimeError("engine is not running drafter %s: %s" % (drafter, line[-200:] or "no engine process"))
+
+
+def measure_drafter(model, ctx, drafter):
+    res = {"drafter": drafter, "ok": False}
+    since = int(time.time())
+    try:
+        restart()
+        since = int(time.time())   # not the previous engine's shutdown lines
+        for _, p in PROMPTS:       # the same warm-up for every candidate: the expert cache settles first
+            call(model, p, DRAFT_TOKENS, tag=False, seed=ROUNDS + 1)
+        check_engine(drafter)
+        rounds, tokens, secs, dn, da = [], 0, 0.0, 0, 0
+        for seed in range(1, ROUNDS + 1):
+            rt, rs = 0, 0.0
+            for _, p in PROMPTS:
+                r = call(model, p, DRAFT_TOKENS, tag=False, seed=seed)
+                dn, da = dn + r["dn"], da + r["da"]
+                if r["ntok"] >= MIN_REPLY and r["tg"]:
+                    rt, rs = rt + r["ntok"], rs + r["ntok"] / r["tg"]
+            if not rs:
+                raise RuntimeError("every reply of a round was under %d tokens" % MIN_REPLY)
+            rounds.append(round(rt / rs, 1))
+            tokens, secs = tokens + rt, secs + rs
+        res["prefill_tok_s"] = call(model, long_prompt(ctx), 32)["pp"]
+        res.update(rounds=rounds, decode_tok_s=round(tokens / secs, 1), drafted=dn,
+                   acceptance=round(da / dn, 3) if dn else None)
+        if drafter != "none" and not dn:
+            res["reason"] = "did not draft"
+        elif drafter == "none" and dn:
+            res["reason"] = "drafted although drafting is off"
+        else:
+            res["ok"] = True
+    except Exception as e:
+        res["reason"] = repr(e)[:200]
+    return gate(res, since)
+
+
+def compare_drafters(ini, name, ctx, kv):
+    """Set `drafter` on the entry to the winner; returns (winner, speedup of the best drafter over none, candidates)."""
+    if sh("docker exec %s grep -q DRAFTERS /opt/poly/router.py" % CONTAINER).returncode:
+        raise SystemExit("ERROR: the running %s has no `drafter` key: docker compose --profile build build "
+                         "poly-strata-build && docker compose up -d %s" % (SERVICE, SERVICE))
+    cands = []
+    for kind in drafter_candidates(kv):
+        try:
+            fetch_drafter(kv, kind)
+        except Exception as e:
+            cands.append({"drafter": kind, "ok": False, "reason": repr(e)[:200]})
+            log("drafter %s: FAILED %s" % (kind, cands[-1]["reason"]))
+            continue
+        set_key(ini, name, "drafter", kind)
+        r = measure_drafter(name, ctx, kind)
+        cands.append(r)
+        log("drafter %s: %s" % (kind, ("decode %.1f tok/s (rounds %s), prefill %.0f tok/s, accepted %s" % (
+            r["decode_tok_s"], r["rounds"], r["prefill_tok_s"], r["acceptance"])) if r["ok"] else "FAILED " + r.get("reason", "")))
+        if kind == "none" and not r["ok"]:
+            raise SystemExit("ERROR: the run without a drafter failed, nothing to compare against; models.ini restored")
+    base, best = cands[0], cands[0]
+    for c in cands[1:]:
+        if c["ok"] and c["decode_tok_s"] > base["decode_tok_s"] * DRAFT_GAIN and min(c["rounds"]) > max(base["rounds"]) \
+                and c["decode_tok_s"] > best["decode_tok_s"]:
+            best = c
+    others = [c["decode_tok_s"] for c in cands[1:] if c["ok"]]
+    speedup = round(max(others) / base["decode_tok_s"], 3) if others else None
+    if best is not base:
+        speedup = round(best["decode_tok_s"] / base["decode_tok_s"], 3)
+    set_key(ini, name, "drafter", best["drafter"])
+    log("drafter = %s" % best["drafter"])
+    return best["drafter"], speedup, cands
 
 
 def entries(ini):
@@ -160,19 +311,27 @@ def entries(ini):
 
 def family(ini, name):
     """(head, [siblings]) for the entry's family: same keys apart from SAMPLING_KEYS and prompt-batch."""
-    sig = lambda kv: sorted((k, v) for k, v in kv.items() if k not in SAMPLING_KEYS | {"prompt-batch"})
+    sig = lambda kv: sorted((k, v) for k, v in kv.items() if k not in SAMPLING_KEYS | TUNED_KEYS)
     es = entries(ini)
     mine = sig(es[name])
     fam = [n for n, kv in es.items() if sig(kv) == mine]
     return fam[0], fam[1:]
 
 
-def build_record(name, kv, ctx, cands, best, commit, gpu, date=None):
+def build_record(name, kv, ctx, cands, best, commit, gpu, date=None, draft=None, old=None):
     """A record in the llama.cpp layout (batch, speed, mtp, hardware, discover), so gen_metrics.sh reads it."""
     short, long_ = best.get("short") or [], best.get("long") or []
     acc = [x["acc"] for x in short if x.get("acc") is not None]
     pp, tg = best["prefill_tok_s"], best["decode_tok_s"]
     nt = round(st.median(x["ntok"] for x in short)) if short else 0   # the server has no ignore_eos
+    mtp = {"acceptance": round(sum(acc) / len(acc), 3) if acc else None, "drafter": current_drafter(kv)}
+    if draft:           # this run's comparison
+        pick, speedup, dcands = draft
+        mtp["acceptance"] = next(c for c in dcands if c["drafter"] == pick).get("acceptance")
+        verdict = "on" if pick != "none" else "inconclusive" if speedup and speedup > DRAFT_GAIN else "off"
+        mtp["ab"] = {"decision": verdict, "speedup": speedup, "candidates": dcands}
+    elif old and old.get("drafter") == mtp["drafter"] and old.get("ab"):
+        mtp["ab"] = old["ab"]      # a batch-only run keeps the earlier comparison
     cfg = {"temp": kv.get("temp"), "top_k": kv.get("top-k"), "top_p": kv.get("top-p"), "min_p": kv.get("min-p"),
            "threads": kv.get("threads"), "cache_type_k": kv.get("kv"), "cache_type_v": kv.get("kv"),
            "hf": kv.get("hf"), "quant": (kv.get("hf") or "").partition(":")[2] or None,
@@ -189,7 +348,7 @@ def build_record(name, kv, ctx, cands, best, commit, gpu, date=None):
                   "prefill_ms_per_tok": round(1000 / pp, 4) if pp else None,
                   "decode_t_s": tg, "decode_ms": round(nt / tg * 1000, 1) if tg else None,
                   "decode_ms_per_tok": round(1000 / tg, 4) if tg else None},
-        "mtp": {"acceptance": round(sum(acc) / len(acc), 3) if acc else None, "drafter": "in-model" if acc else "none"},
+        "mtp": mtp,
         "hardware": {"gpu": gpu, "run": {k: v for k, v in (("peak_vram_mib", best.get("vram_mib")),
                                                            ("ram_used_mib", best.get("ram_used_mib"))) if v}},
         "engine_info": best.get("engine_info"),
@@ -210,6 +369,7 @@ def inherit(ini, rec_dir, head, sibs):
     es = entries(ini)
     for sb in sibs:
         set_key(ini, sb, "prompt-batch", best)
+        set_key(ini, sb, "drafter", hrec["mtp"]["drafter"])
         kv = es[sb]
         r = json.loads(json.dumps(hrec))
         r["model"] = sb
@@ -231,16 +391,20 @@ def mark_ini(ini):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if a != "--no-inherit"]
-    no_inherit = len(args) != len(sys.argv) - 1
+    args = [a for a in sys.argv[1:] if a not in ("--no-inherit", "--drafters", "--fetch")]
+    no_inherit, drafters = "--no-inherit" in sys.argv, "--drafters" in sys.argv
     if len(args) != 3:
         sys.exit(__doc__)
     ini, rec_dir, name = args
     os.makedirs(rec_dir, exist_ok=True)
+    if "--fetch" in sys.argv:
+        kv = entries(ini)[name]
+        fetch_drafter(kv, current_drafter(kv))
+        return
     head, sibs = family(ini, name)
     if not no_inherit and head != name:
         hrec = os.path.join(rec_dir, head + ".json")
-        if os.path.exists(hrec):
+        if os.path.exists(hrec) and not drafters:
             inherit(ini, rec_dir, head, [name])
             restart(); mark_ini(ini)
             return
@@ -251,7 +415,11 @@ def main():
     ctx = int(kv.get("ctx-size") or 8192)
     log("%s: ctx %d; long prompt about %d tokens" % (name, ctx, int(ctx * 0.7)))
     cands, base = [], None
+    draft = None
     try:
+        if drafters:
+            draft = compare_drafters(ini, name, ctx, kv)
+            kv["drafter"] = draft[0]
         # find a starting value that loads, descending if the default does not
         first = None
         for b in [UP[0]] + DOWN:
@@ -288,7 +456,11 @@ def main():
         set_key(ini, name, "prompt-batch", best["prompt_batch"])
         gpu = sh("nvidia-smi --query-gpu=name,memory.total --format=csv,noheader").stdout.strip()
         commit = (re.search(r'POLYSTRATA_COMMIT:\s*"([0-9a-f]+)"', open(os.path.join(ROOT, "compose.yml")).read()) or [None, ""])[1]
-        rec = build_record(name, kv, ctx, cands, best, commit, gpu)
+        try:
+            old = json.load(open(os.path.join(rec_dir, name + ".json"))).get("mtp")
+        except (OSError, ValueError):
+            old = None
+        rec = build_record(name, kv, ctx, cands, best, commit, gpu, draft=draft, old=old)
         json.dump(rec, open(os.path.join(rec_dir, name + ".json"), "w"), indent=1)
         inherit(ini, rec_dir, name, sibs)
         warn = rec["discover"]["output_hash_differs_at"]
@@ -303,4 +475,5 @@ def main():
         raise
 
 
-main()
+if __name__ == "__main__":
+    main()

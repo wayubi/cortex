@@ -28,6 +28,7 @@ Preset keys (anything else fails the load with a message, rather than being igno
   temp, top-k, top-p, min-p, presence-penalty   sampling defaults (a request's own fields win)
   reasoning              off: no thinking unless a request asks; on: model default
   reasoning-effort       thinking level of requests that name none, a number (Inkling: 0 to 0.99)
+  drafter                none, mtp (Qwen4's built-in layer), dflash2 or dspark (DRAFTERS); unset: the engine's default
 """
 import http.client
 import http.server
@@ -52,13 +53,30 @@ CHILD = ("127.0.0.1", int(os.environ.get("CHILD_PORT", "8090")))
 LOAD_TIMEOUT = int(os.environ.get("LOAD_TIMEOUT", "900"))
 STOP_TIMEOUT = 60
 KEYS = {"hf", "hf-file", "arch", "ctx-size", "kv", "threads", "prompt-batch", "engine-args",
-        "temp", "top-k", "top-p", "min-p", "presence-penalty", "reasoning", "reasoning-effort"}
+        "temp", "top-k", "top-p", "min-p", "presence-penalty", "reasoning", "reasoning-effort", "drafter"}
 SAMPLING = {"temp": ("temperature", float), "top-k": ("top_k", int), "top-p": ("top_p", float),
             "min-p": ("min_p", float), "presence-penalty": ("presence_penalty", float)}
 PROXY = {"GET": {"/props", "/slots"},
          "POST": {"/v1/chat/completions", "/v1/messages", "/v1/messages/count_tokens", "/v1/responses"}}
 HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "host",
        "proxy-authenticate", "proxy-authorization", "origin"}
+# External drafters per model repo, from PolyStrata's setup.py: kind -> (repo, [(file, bytes, sha256)]); the first file
+# is the one given to the engine. tools/strata_bench.py downloads and compares them.
+DRAFTERS = {
+    "unsloth/Qwen4-35B-A3B-GGUF": {
+        "dflash2": ("RadixArk/Qwen4-35B-A3B-Dflash2", [
+            ("model.safetensors", 790326352,
+             "50dd263ecee4e8e8ec26c1a7c3d3b9630450305483c35cad2f4b60cb7ad3dc9d"),
+            ("config.json", 2072,
+             "62812584d0cb5a1824a8141d7996cd546a97df952fe785a8e6e0c07e96a0801f")])},
+    "unsloth/Inkling-2-Mini-GGUF": {
+        "dflash2": ("strata-engine/Inkling-2-Mini-DFlash2", [
+            ("Inkling-2-Mini-DFlash2-mix.safetensors", 551600700,
+             "cf7dbb08560dfd99544af0cdbab2915406fc571f516b19aff0fe113b9458d387")]),
+        "dspark": ("unsloth/Inkling-2-Mini-GGUF", [
+            ("dspark-Inkling-2-Mini-Q8_0.gguf", 402278560,
+             "2ec78510da837e8fc3be54a14757a0c5fbd2d8d9e85a0d92853fafdf674f3773")])},
+}
 START = int(time.time())
 
 
@@ -111,6 +129,26 @@ def resolve_model(hf, hf_file):
     return pick[0], ""
 
 
+def drafter_args(p):
+    """(engine arguments for the preset's `drafter`, "") or (None, why)."""
+    kind = p.get("drafter", "")
+    if kind in ("", "mtp"):
+        return [], ""
+    if kind == "none":
+        return ["--no-draft"], ""
+    repo = p.get("hf", "").partition(":")[0]
+    if kind not in DRAFTERS.get(repo, {}):
+        return None, f"no {kind} drafter is known for {repo}"
+    drepo, files = DRAFTERS[repo][kind]
+    paths = []
+    for name, size, _ in files:
+        path, why = resolve_model(drepo, name)
+        if not path or os.path.getsize(path) != size:
+            return None, f"{name} of {drepo} is missing or not the expected file (run: tools/bench.sh fetch <name>)"
+        paths.append(path)   # the snapshot path: the engine reads the extension and the config beside it
+    return ["--draft-model", paths[0]], ""
+
+
 class Model:
     def __init__(self, name, preset):
         self.name, self.preset = name, preset
@@ -159,6 +197,10 @@ class Model:
             if p.get(key):
                 args += [flag, p[key]]
         args = ["--model"] + args + shlex.split(p.get("engine-args", ""))
+        extra, why = drafter_args(p)
+        if extra is None:
+            return None, why
+        args += extra
         # presence_penalty 0 unless the preset sets one: the model card's 1.5 would switch the MTP drafts off
         sampling = {"presence_penalty": 0.0}
         for k, (name, kind) in SAMPLING.items():
@@ -172,6 +214,9 @@ class Model:
             cfg["reasoning_effort"] = "none"
         elif p.get("reasoning-effort"):
             cfg["reasoning_effort"] = float(p["reasoning-effort"])
+        # the server's own drafter choice: left on auto it may change these flags or retry without them
+        if p.get("drafter"):
+            cfg["drafting"] = {"none": "off", "mtp": "mtp"}.get(p["drafter"], "dflash2")   # dflash2: keep --draft-model
         conf = os.path.join(WORK, f"{self.name}.json")
         with open(conf, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=1)

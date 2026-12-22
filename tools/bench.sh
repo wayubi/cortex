@@ -68,7 +68,7 @@ BENCH_BACKENDS="llama-cpp prism-llama-cpp raon-llama-cpp inkling-llama-cpp poly-
 # residency, ctxmax) drives llama-server keys they do not have, so they take only:
 #   fetch <names>   download the weights into the shared HF cache
 #   batch <names>   fetch, then find the engine's prompt-batch (tools/strata_bench.py; record in <backend>/models/)
-#   all <names>     the same as batch (the whole suite for these backends)
+#   all <names>     fetch, compare the drafters and keep a winner (entry's `drafter`), then as batch
 NON_LLAMA_BACKENDS="poly-strata"
 STUB_BACKENDS="ollama nllb"     # in cortex, but bench.sh has no engine for them yet
 BACKEND="" INI="" MODELS_DIR="" SERVICE="" DOCKER_LOG=""
@@ -2077,6 +2077,10 @@ go_online() {
 link_drafter() {
   local HF REPO MAP DREPO DFILE HUB DHUB REF SNAP NAME SHA F CAT="$ROOT/$BACKEND/drafters.json"
   MODEL=$1
+  if [ "$BACKEND" = poly-strata ]; then     # its external drafter is the entry's `drafter` (poly-strata/router.py)
+    python3 "$ROOT/tools/strata_bench.py" --fetch "$INI" "$ROOT/$BACKEND/models" "$1"
+    return
+  fi
   HF=$(read_ini_val hf); REPO=${HF%%:*}
   [ -f "$CAT" ] && [ -n "$REPO" ] && [[ $(read_ini_val spec-type) == *draft-* ]] || return 0
   MAP=$(python3 -c 'import json, sys
@@ -7172,7 +7176,8 @@ case " $NON_LLAMA_BACKENDS " in
           lshow ""
           lshow "=== ${CMD^^}: $m ($BACKEND) ==="
           fetch_model "$m" || { FAILED=$((FAILED + 1)); continue; }
-          BENCH_INI_MARK="$INI_LOADED_MARK" python3 "$ROOT/tools/strata_bench.py" $([ "$INHERIT_MODE" -eq 0 ] && echo --no-inherit) "$INI" "$ROOT/$BACKEND/models" "$m" \
+          BENCH_INI_MARK="$INI_LOADED_MARK" python3 "$ROOT/tools/strata_bench.py" $([ "$CMD" = all ] && echo --drafters) \
+            $([ "$INHERIT_MODE" -eq 0 ] && echo --no-inherit) "$INI" "$ROOT/$BACKEND/models" "$m" \
             || FAILED=$((FAILED + 1))
         done
         [ "$FAILED" -eq 0 ] || exit 1
