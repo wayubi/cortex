@@ -1,7 +1,7 @@
 # The poly-strata backend
 
-PolyStrata (simplexai-labs/PolyStrata, engine `strata-poly`) serves Qwen4-35B-A3B and Inkling 2 Mini behind the
-coordinator. Entries: `poly-strata/models.ini`. Image: `poly-strata/Dockerfile`, pinned in `compose.yml`.
+PolyStrata (simplexai-labs/PolyStrata, engine `strata-poly`) serves Qwen4-35B-A3B, Inkling 2 Mini and Gemma 4 26B-A4B
+behind the coordinator. Entries: `poly-strata/models.ini`. Image: `poly-strata/Dockerfile`, pinned in `compose.yml`.
 
 ## How `router.py` drives it
 
