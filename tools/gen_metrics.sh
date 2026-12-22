@@ -12,7 +12,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/full-metrics.md"
-BACKENDS="llama-cpp prism-llama-cpp raon-llama-cpp inkling-llama-cpp unbiased-strata"   # same list as tools/bench.sh BENCH_BACKENDS
+BACKENDS="llama-cpp prism-llama-cpp raon-llama-cpp inkling-llama-cpp poly-strata"   # same list as tools/bench.sh BENCH_BACKENDS
 
 python3 - "$ROOT" "$OUT" $BACKENDS << 'PYEOF'
 import json, os, re, sys
@@ -149,7 +149,7 @@ lines.append("")
 lines.append("| Column | Description |")
 lines.append("|---|---|")
 lines.append("| model | Section header name from models.ini |")
-lines.append("| backend | llama-cpp (upstream llama.cpp) / prism-llama-cpp (PrismML fork) / raon-llama-cpp (KRAFTON fork for Raon) / inkling-llama-cpp (Unsloth build for Inkling 2) / unbiased-strata (UnbiasedStrata engine, `batch` is its prompt-batch) |")
+lines.append("| backend | llama-cpp (upstream llama.cpp) / prism-llama-cpp (PrismML fork) / raon-llama-cpp (KRAFTON fork for Raon) / inkling-llama-cpp (Unsloth build for Inkling 2) / poly-strata (PolyStrata engine, `batch` is its prompt-batch) |")
 lines.append("| ctx | Context window size |")
 lines.append("| batch | batch-size |")
 lines.append("| n_max | spec-draft-n-max (MTP models only) |")
@@ -176,7 +176,7 @@ lines.append("")
 lines.append("## Notes")
 lines.append("")
 lines.append("- Rows with `unverified` placement have no bench JSON yet — run `./tools/bench.sh bench <model>` after batch bisect.")
-lines.append("- Each model (including -coder variants) is benched independently — no values are copied between entries, except `unbiased-strata` siblings (entries differing only in sampling/reasoning), whose JSON carries `inherited_from`.")
+lines.append("- Each model (including -coder variants) is benched independently — no values are copied between entries, except `poly-strata` siblings (entries differing only in sampling/reasoning), whose JSON carries `inherited_from`.")
 lines.append("- decode_t/s measured over a full 4000-token window (150-token decode prompt); prefill over a 75%-ctx prompt.")
 lines.append("")
 lines.append("## Benchmark Data")

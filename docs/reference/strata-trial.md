@@ -5,7 +5,7 @@ Qwen4-35B-A3B at 128K context on the RTX 3060 12 GB. **No performance number was
 stops while loading the model, on every attempt. Nothing was committed to Cortex and no Cortex service was
 changed; the trial ran as a standalone container beside it.
 
-Status: dropped for now (owner decision); the fork `robertkarl/UnbiasedStrata` is the next thing to try.
+Status: dropped for now (owner decision).
 
 ## What was run
 

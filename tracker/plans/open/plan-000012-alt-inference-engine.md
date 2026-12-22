@@ -1,4 +1,4 @@
-# Plan: evaluate a second inference engine for Inkling 2 Mini (Strata, Maya, UnbiasedStrata)
+# Plan: evaluate a second inference engine for Inkling 2 Mini (Strata, Maya)
 
 Status: research only (2026-11-25). Nothing is built, deployed, restarted or benched. Every
 claim below about an engine comes from its own README/docs/release notes as read by a
@@ -12,8 +12,7 @@ Reading, drafting files and offline tests (`python3 tools/test_coordinator.py`) 
 ## 1. Why this exists
 
 A third party claims Inkling 2 Mini runs much faster on their engine than on llama.cpp.
-Candidates: Strata (original, Niko1221), Project Maya's Inkling engine (`maya-ik2`), and
-robertkarl/UnbiasedStrata. The user wants to know (a) whether any is worth adding, (b) how it
+Candidates: Strata (original, Niko1221) and Project Maya's Inkling engine (`maya-ik2`). The user wants to know (a) whether any is worth adding, (b) how it
 would plug into cortex's openresty, (c) which supports more models. **Constraint from the
 user: no extra bells and whistles; cortex already does routing, switching, queueing, model
 listing and client config.** An engine is added only as a backend that holds a model.
@@ -102,42 +101,19 @@ From `openresty/cortex.lua` and `openresty/coordinator.lua`:
 - Open issues of note: #13 (possible attention-kernel correctness bug at a window edge,
   unconfirmed), #15 (Unsloth moved files; affects download paths).
 
-### 3.3 UnbiasedStrata — github.com/robertkarl/UnbiasedStrata
-- MIT, fork of PolyStrata v0.1.45-poly.1 (PolyStrata built on Strata). README: "Works on my
-  machine." 280 stars, 247 commits.
-- `unbiased-strata` is a **single C++ front end** (llama.cpp server/common/mtmd code) that
-  starts one engine as a child (`--engine strata-ik2 -m <gguf> --alias <name> --port 8080 --
-  <engine flags>`). Endpoints like llama.cpp: `/v1/chat/completions`, `/v1/models`,
-  `/health` (reports `busy`, `loaded`), `/props`, `/tokenize`, `/detokenize`. One request at a
-  time. **No unload endpoint, no model switching, no router mode** (those belong to upstream
-  PolyStrata's removed Python server).
-- Inkling CUDA engine `strata-ik2` is Maya's engine, pinned to alesha-pro/maya-inkling-mini
-  commit `e819852f…`. Documented runs: full-GPU on 3090 24 GB and A6000 48 GB, FP8 KV. **No CPU
-  offload for Inkling is documented**, nothing on 12 GB.
-- Its Inkling table is fork vs stock Maya on an A6000, one run per depth: within about 1–3%
-  everywhere (slightly slower at 340K). **No llama.cpp comparison.** It adds no Inkling speed
-  over Maya.
-- No Dockerfile (removed on purpose); source build via `make inkling CUDA_ARCHS=86`.
-  Provenance of `src/ik2` (vendored vs fetched) not confirmed.
-- Models: Qwen3.8-Flash-Next (packs), Qwen3.6-35B-A3B (GGUF in place), GLM 5.3 Flash,
-  DeepSeek V4.1 Flash (needs 46+ GB RAM; upstream quotes 7.2 tok/s on a 3060 12 GB, not
-  measured in this fork), Hy4-Flash (.strata packs), Inkling 2 Mini.
-- Open: #36 "100% of a single core for no reason on inkling 2"; PR #24 says the thinking
-  budget is not enforced in the front end.
-
 ## 4. Comparison
 
-| | Strata | Maya | UnbiasedStrata |
-|---|---|---|---|
-| Prebuilt image | yes (GHCR) | no (and repo Dockerfile skips ik2) | no |
-| Reads your UD-Q4_K_XL GGUF | yes (`GGUF_RAW`) | yes | yes |
-| Inkling host-RAM offload on 12 GB | documented by design | documented config (16K ctx) | not documented |
-| llama.cpp comparison | none found | yes (vendor, 3090 + laptop) | none |
-| HTTP unload | none found | parent only, unconfirmed here | none |
-| llama.cpp-style `/props` `/tokenize` | not found | yes | yes |
-| `/slots` | not found | yes (shape unknown) | not found |
-| Models beyond Inkling | Qwen3.8-Flash-Next, Qwen3.6-35B-A3B, Hy4 | none on this branch | + GLM 5.3 Flash, DeepSeek V4.1 |
-| Churn / maturity | very high | medium | low, self-described fragile |
+| | Strata | Maya |
+|---|---|---|
+| Prebuilt image | yes (GHCR) | no (and repo Dockerfile skips ik2) |
+| Reads your UD-Q4_K_XL GGUF | yes (`GGUF_RAW`) | yes |
+| Inkling host-RAM offload on 12 GB | documented by design | documented config (16K ctx) |
+| llama.cpp comparison | none found | yes (vendor, 3090 + laptop) |
+| HTTP unload | none found | parent only, unconfirmed here |
+| llama.cpp-style `/props` `/tokenize` | not found | yes |
+| `/slots` | not found | yes (shape unknown) |
+| Models beyond Inkling | Qwen3.8-Flash-Next, Qwen3.6-35B-A3B, Hy4 | none on this branch |
+| Churn / maturity | very high | medium |
 
 ## 5. How to plug an engine into cortex (shared design)
 
@@ -176,9 +152,7 @@ Goal: no change to coordinator policy; the engine looks like another llama.cpp r
 ## 6. Broader model support (user's question)
 
 Strata (original) is the broadest: Inkling, Qwen3.8-Flash-Next, Qwen3.6-35B-A3B and Hy4-Flash,
-with Inkling and Qwen3.6 usable from GGUF. UnbiasedStrata adds GLM 5.3 Flash and DeepSeek V4.1
-Flash, but the DeepSeek and Hy4 files are 120+ GB and none is documented on a 12 GB card by
-that fork. Maya's Inkling branch supports Inkling only. Of all of these, the models you
+with Inkling and Qwen3.6 usable from GGUF. The Hy4 files are 120+ GB. Maya's Inkling branch supports Inkling only. Of all of these, the models you
 already serve through llama.cpp are Inkling and Qwen3.6-35B-A3B, so a second engine adds
 capability only if it is measurably better on those.
 
@@ -187,7 +161,7 @@ capability only if it is measurably better on those.
 1. **Read-only gaps first** (no approval needed): Strata `docs/DETAILS.md` (does the API check
    `model`? any unload route? how to pass `--vram-experts-gb`/`--ram-experts-gb`?), Strata
    Issues for Inkling on 30-series cards, Maya `serve/server.py` for `/models/unload` and `/slots`
-   on the `maya-ik2` branch, UnbiasedStrata `src/ik2` provenance, and the Strata image tags
+   on the `maya-ik2` branch, and the Strata image tags
    (docs show 0.2.20, latest release 0.2.22).
 2. Pull your own baseline: read `inkling-llama-cpp/models/*.json` (bench records, if any) and
    `inkling-llama-cpp/models.ini` for the entries to compare. Unmeasured if none exist.
@@ -196,7 +170,7 @@ capability only if it is measurably better on those.
    the offload configs document), median of at least 3 runs, decode and prefill reported
    separately, thinking effort matched (`reasoning_effort` 0.1 on the llama.cpp side is in
    `inkling-llama-cpp/models.ini` now). Record GPU placement and host RAM use. Order:
-   Strata (`GGUF_RAW`), then Maya. Skip UnbiasedStrata unless its llama.cpp-style API is wanted.
+   Strata (`GGUF_RAW`), then Maya.
 4. Only if one clearly beats the current build at the contexts actually used: write the shim,
    the compose service and the `ROUTERS` line (§5), run `tools/test_coordinator.py`, then ask
    before the first real deploy (`docker compose up -d <service> openresty`).
@@ -220,10 +194,6 @@ capability only if it is measurably better on those.
 - github.com/alesha-pro/maya-inkling-mini (README, docs/INKLING2-MINI.md,
   docs/inkling2-mini/ik2-mini-8gb.json, docker/Dockerfile, serve/server.py head, issues) and
   github.com/mw00/project-maya
-- github.com/robertkarl/UnbiasedStrata (README, bench/inkling/README.md, UPSTREAM.md,
-  Makefile, docs/MEMORY_LAYOUT.md, MODEL-FILES.md, HY4.md, DEEPSEEK41.md, BACKENDS.md
-  partially, issues/PRs)
 - Local: `openresty/cortex.lua`, `openresty/coordinator.lua` (unload and routing code).
 - Not read: Strata `docs/DETAILS.md`, `INSTALL.md`, `MODELS.md`; Strata Issues tab; most of
-  Maya `serve/server.py` and `docs/SETTINGS.md`; UnbiasedStrata `CMakeLists.txt` ik2 section
-  and the last 22K characters of `BACKENDS.md`.
+  Maya `serve/server.py` and `docs/SETTINGS.md`.

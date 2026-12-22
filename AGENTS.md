@@ -24,7 +24,7 @@ resident one through the backend's API. No container is stopped or started for a
 | `prism-llama-cpp` | PrismML's fork: the ternary `PQ2_0`/`PTQ1_0` types and Hadamard runtime Bonsai needs. |
 | `raon-llama-cpp` | KRAFTON's fork for Raon-1 mini (arch `raon1`). Gated repo: `HF_TOKEN` in `compose.override.yml`. |
 | `inkling-llama-cpp` | Unsloth's build for Inkling 2 Mini (arch `inkling2`), from their release tarball. |
-| `unbiased-strata` | UnbiasedStrata (robertkarl/UnbiasedStrata, a Strata fork) for Qwen4-35B-A3B and Inkling 2 Mini. Not llama.cpp: `unbiased-strata/router.py` speaks the router API and runs one engine process per loaded model. Weights come from the shared HF cache (and the NVMe copies). |
+| `poly-strata` | PolyStrata (simplexai-labs/PolyStrata, engine `strata-poly`) for Qwen4-35B-A3B and Inkling 2 Mini. Not llama.cpp: `poly-strata/router.py` speaks the router API and runs one PolyStrata server per loaded model. Weights come from the shared HF cache (and the NVMe copies). |
 | `nllb` | Hugging Face NLLB translation (FastAPI). |
 | `model-cache` | Keeps NVMe copies of the models loaded most. Not in the request path. |
 | `pi`, `opencode` | Client agents; their model lists are generated from Cortex at start. |
@@ -91,7 +91,7 @@ router that serves it; a router that is down only drops its own models.
 
 **Naming.** Compose services use hyphens (`prism-llama-cpp`), Lua keys underscores
 (`prism_llama_cpp`). A llama.cpp router's name is one word before `-llama-cpp`: nginx's internal locations
-match `(?:[a-z0-9]+-)?llama-cpp|unbiased-strata`. An engine that is not llama.cpp but speaks the router API (`router.py`:
+match `(?:[a-z0-9]+-)?llama-cpp|poly-strata`. An engine that is not llama.cpp but speaks the router API (`router.py`:
 `/v1/models`, `/models/load`, `/models/unload`, `/slots`, proxying by the `model` field) is named for itself and added to
 that pattern in all six places in `nginx.conf` (`ollama` and `nllb` are named for themselves too). `cortex.ROUTERS` holds each router's key, host and ini;
 `coordinator.lua` builds its `HOST` table from it, plus `ollama` and `nllb`.
@@ -142,14 +142,13 @@ tags; its `master` is a stale upstream mirror. An archive has no `.git`, so `--v
 reach openresty is machine-specific: it goes in `compose.override.yml` (service `networks:` and a
 top-level `external: true`) and must exist before `up`.
 
-**unbiased-strata** (not llama.cpp): `unbiased-strata/models.ini` keys are `router.py`'s (its header lists them; an unknown key
+**poly-strata** (not llama.cpp): `poly-strata/models.ini` keys are `router.py`'s (its header lists them; an unknown key
 fails the load, so a llama-server key does not silently do nothing). One engine at a time; loading a model unloads the
-resident one. No slot files, so `slot_cache` is off. Build: `docker compose --profile build build unbiased-strata-build`
-(pinned commit and CUDA 13.3.1 in `compose.yml`/`unbiased-strata/Dockerfile`; the engine's tiled kernels need that toolkit).
-Settings are the project's recipe except `prompt-batch`, which `tools/bench.sh all <entry>` finds per entry
-(`tools/strata_bench.py`: fetch, then a prompt-batch sweep with decode and log gates, a record in
-`unbiased-strata/models/`, the llama.cpp layout; entries differing only in sampling or `reasoning` inherit the head's value). Its llama.cpp tuning (batch, MTP, residency) does not apply, so only `fetch`, `batch` and
-`all` run for it. Results and the other options tried: `docs/reference/unbiasedstrata-tuning.md`.
+resident one. `slot_cache` is off. Build: `docker compose --profile build build poly-strata-build` (pinned commit in
+`compose.yml`, CUDA version in `poly-strata/Dockerfile`; the engine is compiled for the build machine's CPU).
+`tools/bench.sh all <entry>` finds `prompt-batch` per entry (`tools/strata_bench.py`); llama.cpp tuning (batch, MTP,
+residency) does not apply, so only `fetch`, `batch` and `all` run for it. How the router drives PolyStrata, and what has
+been checked: `docs/reference/polystrata.md`.
 
 ## Client agents (`pi`, `opencode`)
 
@@ -212,7 +211,7 @@ disk, 4.1 s from its NVMe copy).
 
 ## Benchmarking
 
-`tools/bench.sh` tunes and records llama.cpp router entries (`unbiased-strata` takes `fetch`, `batch` and `all`: weights into the HF cache, then its prompt-batch sweep): batch, MTP settings, then a benchmark
+`tools/bench.sh` tunes and records llama.cpp router entries (`poly-strata` takes `fetch`, `batch` and `all`: weights into the HF cache, then its prompt-batch sweep): batch, MTP settings, then a benchmark
 JSON in `<backend>/models/`. Usage is in its header. **Method and evidence:
 `docs/reference/benchmarking.md`.** What must not break:
 
@@ -295,7 +294,7 @@ cortex/
 ├── llama-cpp/               # Dockerfile (every router's build), slot-cache-entrypoint.sh,
 │                            # models.ini, drafters.json, models/ (bench JSONs)
 ├── prism-llama-cpp/, raon-llama-cpp/, inkling-llama-cpp/   # models.ini, models/
-├── unbiased-strata/         # Dockerfile, router.py (router API shim), models.ini, models/ (bench JSONs)
+├── poly-strata/         # Dockerfile, router.py (router API shim), models.ini, models/ (bench JSONs)
 ├── nllb/                    # Dockerfile, entrypoint.sh, server.py
 ├── pi/                      # Dockerfile, entrypoint.sh (model sync at start)
 ├── opencode/                # Dockerfile, entrypoint.sh, opencode-pair-url.sh, agents/, commands/
@@ -316,7 +315,7 @@ items that move between states.** Outside them stay only files a tool expects in
   edit it in place, without a change log; a dated finding is a record and is not rewritten later.
   Today: `benchmarking.md` (bench method and evidence), `CPU_POLLING.md` (placement measurement),
   `opencode-agents.md` (the OpenCode agents' design), `work-order-workflow.md` (how to run
-  work orders), `nllb-translation-service.md` (the nllb API),
+  work orders), `nllb-translation-service.md` (the nllb API), `polystrata.md` (the poly-strata backend),
   `llama-cpp-b12785-quick-ab.md` (the last upstream bump's A/B) and
   `llama-cpp-tuning-and-version-gap.md` (untried llama.cpp knobs, 2026-11-22).
 - `docs/sessions/`: session states and handoffs, named `YYYY-MM-DD-<topic>.md`. **Git-ignored**: they

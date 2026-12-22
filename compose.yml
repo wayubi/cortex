@@ -248,36 +248,36 @@ services:
       - "--host"
       - "0.0.0.0"
 
-  unbiased-strata-build:
-    # docker compose --profile build build unbiased-strata-build
-    # UnbiasedStrata (robertkarl/UnbiasedStrata, a PolyStrata/Strata fork), Qwen4 CUDA engine for sm_86, built
-    # from the pinned commit (its llama.cpp submodule is pinned by that commit). Bump the pin deliberately;
-    # the previous image stays tagged for rollback.
+  poly-strata-build:
+    # docker compose --profile build build poly-strata-build
+    # PolyStrata (simplexai-labs/PolyStrata): the strata-poly engine for sm_86 and its Python server, built
+    # from the pinned commit (release v0.2.20-poly.16). Bump the pin deliberately; the previous image stays
+    # tagged for rollback.
     profiles: ["build"]
     build:
-      context: ./unbiased-strata
+      context: ./poly-strata
       dockerfile: Dockerfile
       args:
-        UNBIASED_COMMIT: "84445bc744e9b513debde956de1e2bc61546efed"
+        POLYSTRATA_COMMIT: "bb3381bda362cfac82dd15ae5ff791f95672f9ce"
         CUDA_ARCH: "86"
         BUILD_JOBS: "16"
       tags:
-        - "unbiased-strata:84445bc"
-    image: unbiased-strata:latest
+        - "poly-strata:bb3381b"
+    image: poly-strata:latest
 
-  unbiased-strata:
+  poly-strata:
     # Served on openresty :8080 like the llama.cpp routers: a request whose model is a section of
-    # unbiased-strata/models.ini is routed here (cortex.lua). Not llama.cpp: router.py runs one
-    # UnbiasedStrata engine per loaded model and speaks the router API.
+    # poly-strata/models.ini is routed here (cortex.lua). Not llama.cpp: router.py runs one
+    # PolyStrata server per loaded model and speaks the router API.
     runtime: nvidia
     restart: unless-stopped
-    image: unbiased-strata:latest
+    image: poly-strata:latest
     pull_policy: never
     networks:
       - cortex_network
     volumes:
       - llama-cpp_data:/root/.cache/huggingface:ro
-      - ./unbiased-strata/models.ini:/models.ini:ro
+      - ./poly-strata/models.ini:/models.ini:ro
       - /opt/cortex-models:/opt/cortex-models:ro
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
@@ -343,7 +343,7 @@ services:
       - ./prism-llama-cpp/models.ini:/etc/nginx/prism-models.ini:ro
       - ./raon-llama-cpp/models.ini:/etc/nginx/raon-models.ini:ro
       - ./inkling-llama-cpp/models.ini:/etc/nginx/inkling-models.ini:ro
-      - ./unbiased-strata/models.ini:/etc/nginx/unbiased-strata-models.ini:ro
+      - ./poly-strata/models.ini:/etc/nginx/poly-strata-models.ini:ro
       # raw client tooling for `curl URL | sh` install workflows
       - ./openresty/scripts:/etc/nginx/scripts:ro
     # clients reach it on the published ports, or on a shared docker network

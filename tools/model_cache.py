@@ -48,7 +48,7 @@ HUB = os.environ.get("HF_HUB", "/root/.cache/huggingface/hub")
 ROUTERS = [u for u in os.environ.get(
     "CORTEX_ROUTERS",
     "http://llama-cpp:8080,http://prism-llama-cpp:8080,http://raon-llama-cpp:8080,"
-    "http://inkling-llama-cpp:8080,http://unbiased-strata:8080").split(",") if u]
+    "http://inkling-llama-cpp:8080,http://poly-strata:8080").split(",") if u]
 POLL = 5
 RECONCILE_EVERY = 3600
 KEEP_FREE = 50e9           # never let a copy leave less than this free on DIR's filesystem

@@ -1,32 +1,33 @@
 #!/usr/bin/env python3
-"""A llama.cpp-style router in front of UnbiasedStrata, for the Cortex coordinator.
+"""A llama.cpp-style router in front of PolyStrata, for the Cortex coordinator.
 
-UnbiasedStrata serves one model per process and has no router mode, so this shim speaks
-the router API the coordinator, model-cache, bench.sh and the client generators already
-use, and starts and stops one `unbiased-strata` process per loaded model:
+PolyStrata's server serves one model from one run config, so this router speaks the router API
+the coordinator, model-cache, bench.sh and the client generators already use, writes a run config
+from the model's preset, and starts and stops one server (with its `strata-poly` engine) per
+loaded model:
 
   GET  /v1/models, /models        presets from models.ini, each with status.value
                                   loaded | loading | unloaded (+ failed, exit_code)
-  POST /models/load {"model"}     start the engine; status is `loading` until it serves
-  POST /models/unload {"model"}   stop it and return once the process is gone (VRAM freed)
-  GET  /slots                     the engine's slots, [] when it has none
-  anything else                   proxied to the engine; the model comes from the JSON body
-                                  (`model`) or `?model=`; an unloaded model is loaded first
+  POST /models/load {"model"}     start the server; status is `loading` until /health says loaded
+  POST /models/unload {"model"}   stop it and return once server and engine are gone (VRAM freed)
+  GET  /slots                     the server's slots, [] when it has none
+  the inference paths (PROXY)     proxied; the model comes from the JSON body (`model`) or `?model=`;
+                                  an unloaded model is loaded first. Nothing else is forwarded: the
+                                  server's own load/unload API would bypass the coordinator.
 
 One engine at a time: loading a model unloads the one resident (the card holds one).
-models.ini is read once, at start. Stdlib only.
+models.ini is read once, at start.
 
 Preset keys (anything else fails the load with a message, rather than being ignored):
   hf, hf-file            Hugging Face repo[:quant] / a file name in the repo; resolved offline in the HF cache
+  arch                   qwen4exp for Qwen4 (selects its model-card defaults); leave out otherwise
   ctx-size               engine --max-context
   kv, threads            engine --kv, --threads
   prompt-batch           engine --prompt-batch (prompt tokens read at a time; tools/bench.sh finds it per model)
-  engine                 engine binary beside unbiased-strata (default strata-poly-qwen4)
   engine-args            extra engine options, one shell-quoted string
-  frontend-args          extra unbiased-strata (llama-server) options, one shell-quoted string
-  temp, top-k, top-p, min-p   front-end sampling defaults
-  reasoning              off: thinking disabled (--reasoning off; the chat-template kwarg is deprecated
-                         and ignored); on: model default
+  temp, top-k, top-p, min-p, presence-penalty   sampling defaults (a request's own fields win)
+  reasoning              off: no thinking unless a request asks; on: model default
+  reasoning-effort       thinking level of requests that name none, a number (Inkling: 0 to 0.99)
 """
 import http.client
 import http.server
@@ -42,15 +43,22 @@ import time
 
 INI = os.environ.get("MODELS_INI", "/models.ini")
 HUB = os.environ.get("HF_HUB", "/root/.cache/huggingface/hub")
-BIN = os.environ.get("STRATA_BIN_DIR", "/opt/strata/bin")
+APP = os.environ.get("POLY_DIR", "/opt/poly")
+ENGINE = os.path.join(APP, "bin", "strata-poly")
+SERVER = os.path.join(APP, "terminal", "serve", "server.py")
+WORK = os.environ.get("POLY_WORK", "/var/lib/poly-strata")
 PORT = int(os.environ.get("PORT", "8080"))
 CHILD = ("127.0.0.1", int(os.environ.get("CHILD_PORT", "8090")))
 LOAD_TIMEOUT = int(os.environ.get("LOAD_TIMEOUT", "900"))
 STOP_TIMEOUT = 60
-KEYS = {"hf", "hf-file", "ctx-size", "kv", "threads", "prompt-batch", "engine", "engine-args", "frontend-args",
-        "temp", "top-k", "top-p", "min-p", "reasoning"}
+KEYS = {"hf", "hf-file", "arch", "ctx-size", "kv", "threads", "prompt-batch", "engine-args",
+        "temp", "top-k", "top-p", "min-p", "presence-penalty", "reasoning", "reasoning-effort"}
+SAMPLING = {"temp": ("temperature", float), "top-k": ("top_k", int), "top-p": ("top_p", float),
+            "min-p": ("min_p", float), "presence-penalty": ("presence_penalty", float)}
+PROXY = {"GET": {"/props", "/slots"},
+         "POST": {"/v1/chat/completions", "/v1/messages", "/v1/messages/count_tokens", "/v1/responses"}}
 HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "host",
-       "proxy-authenticate", "proxy-authorization"}
+       "proxy-authenticate", "proxy-authorization", "origin"}
 START = int(time.time())
 
 
@@ -110,7 +118,7 @@ class Model:
 
     def args(self):
         p = self.preset
-        a = ["unbiased-strata", "--hf-repo", p.get("hf", ""), "--no-mmproj-auto"]
+        a = ["strata-poly", "--hf-repo", p.get("hf", "")]
         if p.get("ctx-size"):
             a += ["--ctx-size", p["ctx-size"]]
         return a
@@ -120,13 +128,14 @@ class Model:
               "preset": f"[{self.name}]\n" + "".join(f"{k} = {v}\n" for k, v in self.preset.items())}
         if self.failed:
             st["failed"], st["exit_code"] = True, self.exit_code if self.exit_code is not None else 1
-        e = {"id": self.name, "aliases": [], "tags": [], "object": "model", "owned_by": "strata",
+        e = {"id": self.name, "aliases": [], "tags": [], "object": "model", "owned_by": "poly-strata",
              "created": START, "status": st}
         if self.state == "loaded" and self.preset.get("ctx-size", "").isdigit():
             e["meta"] = {"n_ctx": int(self.preset["ctx-size"])}
         return e
 
     def command(self):
+        """Write the run config (and, once, the tokenizer) and return (server command, "") or (None, why)."""
         p = self.preset
         bad = sorted(set(p) - KEYS)
         if bad:
@@ -136,25 +145,86 @@ class Model:
         path, why = resolve_model(p.get("hf", ""), p.get("hf-file", ""))
         if not path:
             return None, why
-        front = [os.path.join(BIN, "unbiased-strata"), "--engine", os.path.join(BIN, p.get("engine", "strata-poly-qwen4")),
-                 "-m", path, "--jinja", "--host", CHILD[0], "--port", str(CHILD[1])]
-        for k in ("temp", "top-k", "top-p", "min-p"):
+        # the snapshot link's target is a content hash, or the NVMe copy named by it: one tokenizer per model file
+        out = os.path.join(WORK, "tokenizer", os.path.basename(os.path.realpath(path)))
+        tok = os.path.join(out, "tokenizer")   # the tool writes this folder inside --out
+        if not os.path.exists(os.path.join(tok, "vocab.json")):   # the last file it writes
+            r = subprocess.run([sys.executable, os.path.join(APP, "terminal", "tools", "strata_tokenizer.py"),
+                                "--gguf", path, "--out", out])
+            if r.returncode:
+                return None, "tokenizer extraction failed"
+        args = [path]
+        for key, flag in (("ctx-size", "--max-context"), ("kv", "--kv"), ("threads", "--threads"),
+                          ("prompt-batch", "--prompt-batch")):
+            if p.get(key):
+                args += [flag, p[key]]
+        args = ["--model"] + args + shlex.split(p.get("engine-args", ""))
+        # presence_penalty 0 unless the preset sets one: the model card's 1.5 would switch the MTP drafts off
+        sampling = {"presence_penalty": 0.0}
+        for k, (name, kind) in SAMPLING.items():
             if p.get(k):
-                front += ["--" + k, p[k]]
+                sampling[name] = kind(p[k])
+        cfg = {"exe": ENGINE, "args": args, "cwd": WORK, "tokenizer": tok, "model_name": self.name,
+               "log": self.log_path(), "sampling": sampling}
+        if p.get("arch"):
+            cfg["arch"] = p["arch"]
         if p.get("reasoning", "").lower() == "off":
-            front += ["--reasoning", "off"]
-        front += shlex.split(p.get("frontend-args", ""))
-        eng = []
-        if p.get("ctx-size"):
-            eng += ["--max-context", p["ctx-size"]]
-        if p.get("kv"):
-            eng += ["--kv", p["kv"]]
-        if p.get("threads"):
-            eng += ["--threads", p["threads"]]
-        if p.get("prompt-batch"):
-            eng += ["--prompt-batch", p["prompt-batch"]]
-        eng += shlex.split(p.get("engine-args", ""))
-        return front + ["--"] + eng, ""
+            cfg["reasoning_effort"] = "none"
+        elif p.get("reasoning-effort"):
+            cfg["reasoning_effort"] = float(p["reasoning-effort"])
+        conf = os.path.join(WORK, f"{self.name}.json")
+        with open(conf, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=1)
+        return [sys.executable, "-u", SERVER, "--engine", "strata", "--config", conf, "--offline",
+                "--host", CHILD[0], "--port", str(CHILD[1])], ""
+
+    def log_path(self):
+        return os.path.join(WORK, f"{self.name}.engine.log")
+
+
+def follow(path, proc):
+    """The server writes the engine's messages (an out-of-memory among them) to a file only: copy them to our
+    log, where `docker logs` and bench.sh's gates read them."""
+    with open(path, errors="replace") as f:
+        while True:
+            line = f.readline()
+            if line:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+            elif proc.poll() is not None:
+                return
+            else:
+                time.sleep(0.2)
+
+
+def engines():
+    """PIDs of the running engines. The server puts its engine in a process group of its own, so a killed
+    server's group does not cover it."""
+    found = []
+    for pid in os.listdir("/proc"):
+        if pid.isdigit():
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as f:
+                    if f.read().split(b"\0")[0] == ENGINE.encode():
+                        found.append(int(pid))
+            except OSError:
+                pass
+    return found
+
+
+def end_engines():
+    t0 = time.time()
+    while engines():
+        if time.time() - t0 > 5:
+            for pid in engines():
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        if time.time() - t0 > 60:
+            log("an engine process would not exit")
+            return
+        time.sleep(0.2)
 
 
 class Router:
@@ -180,7 +250,11 @@ class Router:
                 log(f"load {name}: {why}")
                 return
             log(f"load {name}: {' '.join(shlex.quote(c) for c in cmd)}")
-            m.proc = subprocess.Popen(cmd, stdout=sys.stdout, stderr=sys.stderr, start_new_session=True)
+            end_engines()
+            open(m.log_path(), "w").close()
+            m.proc = subprocess.Popen(cmd, stdout=sys.stdout, stderr=sys.stderr, start_new_session=True,
+                                      cwd=WORK)
+            threading.Thread(target=follow, args=(m.log_path(), m.proc), daemon=True).start()
             m.state = "loading"
             threading.Thread(target=self.watch, args=(m, m.proc), daemon=True).start()
 
@@ -193,10 +267,10 @@ class Router:
                 break
             try:
                 c = http.client.HTTPConnection(*CHILD, timeout=3)
-                c.request("GET", "/v1/models")
-                ok = c.getresponse().status == 200
+                c.request("GET", "/health")
+                ok = json.loads(c.getresponse().read()).get("loaded") is True
                 c.close()
-            except OSError:
+            except (OSError, ValueError, http.client.HTTPException):
                 ok = False
             if ok:
                 with self.lock:
@@ -207,6 +281,8 @@ class Router:
             time.sleep(2)
         rc = proc.wait()
         with self.lock:
+            if m.proc is proc:
+                end_engines()
             if m.proc is proc:
                 if m.state != "unloaded":
                     m.failed, m.exit_code = True, rc
@@ -235,6 +311,8 @@ class Router:
         if proc and proc.poll() is None:
             log(f"unload {name}")
             self.kill(proc)
+        if proc:
+            end_engines()
 
     def wait_loaded(self, name):
         t0 = time.time()
@@ -295,6 +373,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (ValueError, AttributeError):
                 name = None
         name = name or dict(p.partition("=")[::2] for p in query.split("&") if p).get("model")
+        if path not in PROXY.get(method, ()):
+            return self.err(404, f"{method} {path} is not served")
         if method == "GET" and path == "/slots":
             return self.proxy(method, data, None)
         if name is None:
@@ -350,11 +430,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.route("POST")
 
     def do_OPTIONS(self):
-        self.route("GET")
+        self.send_response(204)
+        self.end_headers()
 
 
 def main():
     global ROUTER
+    os.makedirs(WORK, exist_ok=True)
     ROUTER = Router(read_ini(INI))
     log(f"{len(ROUTER.models)} presets from {INI}")
     srv = http.server.ThreadingHTTPServer(("0.0.0.0", PORT), Handler)

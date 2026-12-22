@@ -36,12 +36,12 @@ LUA = ("coordinator.lua", "availability.lua", "cortex.lua", "log.lua", "models_l
 PRISM_MODELS = ("m-prism", "m-prism2")
 RAON_MODELS = ("m-raon", "m-raon2")
 INKLING_MODELS = ("m-inkling", "m-inkling2")
-STRATA_MODELS = ("m-strata", "m-strata2")   # unbiased-strata: not llama.cpp, same router API
+STRATA_MODELS = ("m-strata", "m-strata2")   # poly-strata: not llama.cpp, same router API
 # the extra :8080 routers: (suffix, host, backend key, its models)
 EXTRA = (("pmock", "prism-llama-cpp", "prism_llama_cpp", PRISM_MODELS),
          ("rmock", "raon-llama-cpp", "raon_llama_cpp", RAON_MODELS),
          ("imock", "inkling-llama-cpp", "inkling_llama_cpp", INKLING_MODELS),
-         ("smock", "unbiased-strata", "unbiased_strata", STRATA_MODELS))
+         ("smock", "poly-strata", "poly_strata", STRATA_MODELS))
 
 
 def router_of(model):
@@ -407,26 +407,26 @@ def scenario_inkling_routes_and_switches(stack):
     settle(stack)
 
 
-def scenario_unbiased_strata_routes_and_switches(stack):
-    """unbiased-strata is not a llama.cpp engine (its router.py only speaks the router API), so its host
+def scenario_poly_strata_routes_and_switches(stack):
+    """poly-strata is not a llama.cpp engine (its router.py only speaks the router API), so its host
     name does not match `*-llama-cpp`: it takes its own models, is unloaded when another router is
     asked for a model, and its slots and models listing are reached through the internal locations."""
-    print("a UnbiasedStrata model goes to unbiased-strata; leaving it for llama-cpp unloads it")
+    print("a PolyStrata model goes to poly-strata; leaving it for llama-cpp unloads it")
     s = Call(stack, time.time(), 8080, "m-strata", 0.1, bot=False)
     s.start(); s.join()
-    check("a UnbiasedStrata model is served by unbiased-strata", s.status == 200
-          and (s.body or {}).get("backend") == "unbiased_strata", (s.status, s.body))
+    check("a PolyStrata model is served by poly-strata", s.status == 200
+          and (s.body or {}).get("backend") == "poly_strata", (s.status, s.body))
     props = stack.get(8080, "/props?model=m-strata2")
-    check("a GET naming it reaches unbiased-strata",
-          props.get("backend") == "unbiased_strata", props)
+    check("a GET naming it reaches poly-strata",
+          props.get("backend") == "poly_strata", props)
     av = stack.get(8080, "/availability")
-    check("availability counts the unbiased_strata backend", "unbiased_strata" in av.get("in_flight", {}), av)
+    check("availability counts the poly_strata backend", "poly_strata" in av.get("in_flight", {}), av)
     models = stack.get(8080, "/v1/models")
     ids = [m.get("id") for m in (models.get("data") or [])]
     check("/v1/models lists the loaded model once", ids.count("m-strata") == 1, ids)
     a = Call(stack, time.time(), 8080, "m-a", 0.1, bot=False)
     a.start(); a.join()
-    check("back to llama-cpp unloads unbiased-strata", a.status == 200
+    check("back to llama-cpp unloads poly-strata", a.status == 200
           and loaded_on_8080(stack) == {"m-a": "llama_cpp"}, (a.status, loaded_on_8080(stack)))
     settle(stack)
 
@@ -623,7 +623,7 @@ def main():
                    scenario_prism_routes_by_model_and_switches,
                    scenario_raon_routes_and_switches_from_another_extra_router,
                    scenario_inkling_routes_and_switches,
-                   scenario_unbiased_strata_routes_and_switches,
+                   scenario_poly_strata_routes_and_switches,
                    scenario_mixed_routers_concurrently,
                    scenario_fresh_state_unloads_what_is_resident,
                    scenario_slot_cache_saves_and_restores,

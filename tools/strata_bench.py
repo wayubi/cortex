@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prompt-batch sweep for one entry of unbiased-strata/models.ini (called by tools/bench.sh batch|all).
+"""Prompt-batch sweep for one entry of poly-strata/models.ini (called by tools/bench.sh batch|all).
 
 usage: strata_bench.py [--no-inherit] <models.ini> <models dir> <entry>
 
@@ -11,9 +11,7 @@ per value, through openresty :8080 like any client. Each candidate is loaded, wa
   - determinism: one fixed greedy prompt; its output hash is compared with the first candidate's (a warning only)
 Gates (never relaxed): a candidate fails if the request errors, the engine log shows an out-of-memory or load
 failure, or its decode median is below 95% of the first candidate's. The log gate is scoped to the candidate's
-own run (from its start time, not a fixed window) and ignores a frontend's benign "unknown model architecture"
-fallback — a "failed to load model" followed by "retrying with general.architecture overridden" is a
-vocabulary-only retry the frontend does before the strata engine loads the model natively (inkling2). The sweep climbs while prefill gains at least
+own run (from its start time, not a fixed window). The sweep climbs while prefill gains at least
 3% over the best passing value, and stops at the first failure or smaller gain. If 1024 itself fails it
 descends (512, 256, 128). The winner is written to the entry as `prompt-batch = N` and the record to
 <backend>/models/<entry>.json (the llama.cpp record layout, so tools/gen_metrics.sh picks it up). models.ini is restored if the run is interrupted.
@@ -21,12 +19,12 @@ Families: entries that differ only in sampling or reasoning keys (SAMPLING_KEYS)
 memory use, so prompt-batch is the same. The first such entry in the ini is the head; only the head is swept, and its
 value and a record naming it are copied to the siblings. Naming a sibling copies from a head that already has a record
 (without touching the GPU) or sweeps the head first. --no-inherit sweeps the named entry itself.
-Method and evidence: docs/reference/unbiasedstrata-tuning.md (section 9)."""
+About the backend: docs/reference/polystrata.md."""
 import hashlib, json, os, re, statistics as st, subprocess, sys, time, urllib.request, uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 URL = "http://localhost:8080/v1/chat/completions"
-SERVICE, CONTAINER = "unbiased-strata", "cortex-unbiased-strata-1"
+SERVICE, CONTAINER = "poly-strata", "cortex-poly-strata-1"
 UP = [1024, 2048, 4096, 8192]
 DOWN = [512, 256, 128]
 MIN_GAIN, DECODE_FLOOR = 1.03, 0.95
@@ -86,16 +84,16 @@ def restart():
 
 def call(model, prompt, max_tokens, tag=True, timeout=1800):
     body = {"model": model, "temperature": 0, "max_tokens": max_tokens, "cache_prompt": False, "ignore_eos": True,
-            "chat_template_kwargs": {"enable_thinking": False},
             "messages": [{"role": "user", "content": ("[run %s]\n" % uuid.uuid4().hex[:8] if tag else "") + prompt}]}
     req = urllib.request.Request(URL, json.dumps(body).encode(),
                                  {"Content-Type": "application/json", "X-Cortex-No-Slot-Cache": "1"})
     d = json.load(urllib.request.urlopen(req, timeout=timeout))
     t = d.get("timings") or {}
-    return {"ptok": d["usage"]["prompt_tokens"], "pp": round(t.get("prompt_per_second", 0), 1),
+    return {"ptok": d["usage"]["prompt_tokens"], "ntok": d["usage"]["completion_tokens"], "pp": round(t.get("prompt_per_second", 0), 1),
             "tg": round(t.get("predicted_per_second", 0), 1),
             "acc": round(t["draft_n_accepted"] / t["draft_n"], 3) if t.get("draft_n") else None,
-            "text": d["choices"][0]["message"].get("content") or ""}
+            # thinking entries answer in reasoning_content first: the hash needs both
+            "text": (d["choices"][0]["message"].get("reasoning_content") or "") + (d["choices"][0]["message"].get("content") or "")}
 
 
 def long_prompt(ctx):
@@ -120,8 +118,9 @@ def measure(model, ctx, batch):
         restart()
         call(model, "Say hello.", 16)
         res["load_s"] = round(time.time() - t0, 1)
-        info = sh("docker logs --since 5m %s 2>&1 | grep -E 'engine info: (expert_cache_mib|expert_slots|vram_free_mib)'" % CONTAINER).stdout
-        res["engine_info"] = dict(re.findall(r"info: (\w+)=(\d+)", info))
+        info = sh("docker logs --since 5m %s 2>&1" % CONTAINER).stdout
+        m = re.findall(r"(\d+) of (\d+) routed experts in VRAM", info)
+        res["engine_info"] = {"expert_slots": m[-1][0], "experts_total": m[-1][1]} if m else {}
         res["fixed_hash"] = hashlib.md5(call(model, FIXED, 120, tag=False)["text"].encode()).hexdigest()[:12]
         res["short"] = [{k: v for k, v in call(model, SHORT, 800).items() if k != "text"} for _ in range(3)]
         prompt = long_prompt(ctx)
@@ -136,11 +135,7 @@ def measure(model, ctx, batch):
     except Exception as e:
         res["reason"] = repr(e)[:200]
     logs = sh("docker logs --since %d %s 2>&1" % (since, CONTAINER)).stdout
-    lines = logs.splitlines()
-    hits = [l for i, l in enumerate(lines)
-            if re.search(r"(?i)no VRAM|out of memory|cudaMalloc|CUDA error|terminate called|failed to load|engine exited|exited with", l)
-            # benign only when the retry follows it closely; any other load failure still counts
-            and not ("failed to load model" in l and any("retrying with general.architecture overridden" in n for n in lines[i + 1:i + 4]))]
+    hits = [l for l in logs.splitlines() if FAIL_PAT.search(l)]
     bad = "\n".join(hits[-3:])
     if res["ok"] and bad:
         res["ok"], res["reason"] = False, "engine log: " + bad.replace("\n", " | ")[:200]
@@ -177,7 +172,7 @@ def build_record(name, kv, ctx, cands, best, commit, gpu, date=None):
     short, long_ = best.get("short") or [], best.get("long") or []
     acc = [x["acc"] for x in short if x.get("acc") is not None]
     pp, tg = best["prefill_tok_s"], best["decode_tok_s"]
-    nt = 800
+    nt = round(st.median(x["ntok"] for x in short)) if short else 0   # the server has no ignore_eos
     cfg = {"temp": kv.get("temp"), "top_k": kv.get("top-k"), "top_p": kv.get("top-p"), "min_p": kv.get("min-p"),
            "threads": kv.get("threads"), "cache_type_k": kv.get("kv"), "cache_type_v": kv.get("kv"),
            "hf": kv.get("hf"), "quant": (kv.get("hf") or "").partition(":")[2] or None,
@@ -186,15 +181,15 @@ def build_record(name, kv, ctx, cands, best, commit, gpu, date=None):
     return {
         "model": name, "ctx": ctx, "batch": best["prompt_batch"],
         "bench_date": date or time.strftime("%Y-%m-%dT%H:%M:%S"), "bench_method": "strata_bench.py v1",
-        "backend": "unbiased-strata",
+        "backend": "poly-strata",
         "config": {k: v for k, v in cfg.items() if v is not None},
         "bench": {"max_tokens": nt, "prefill_prompt_tokens": best.get("prompt_tokens"),
-                  "build_info": "unbiased-strata %s" % commit[:7], "engine_args": kv.get("engine-args")},
+                  "build_info": "poly-strata %s" % commit[:7], "engine_args": kv.get("engine-args")},
         "speed": {"prefill_t_s": pp, "prefill_ms": round(best["prompt_tokens"] / pp * 1000, 1) if pp and best.get("prompt_tokens") else None,
                   "prefill_ms_per_tok": round(1000 / pp, 4) if pp else None,
                   "decode_t_s": tg, "decode_ms": round(nt / tg * 1000, 1) if tg else None,
                   "decode_ms_per_tok": round(1000 / tg, 4) if tg else None},
-        "mtp": {"acceptance": round(sum(acc) / len(acc), 3) if acc else None, "drafter": "in-model"},
+        "mtp": {"acceptance": round(sum(acc) / len(acc), 3) if acc else None, "drafter": "in-model" if acc else "none"},
         "hardware": {"gpu": gpu, "run": {k: v for k, v in (("peak_vram_mib", best.get("vram_mib")),
                                                            ("ram_used_mib", best.get("ram_used_mib"))) if v}},
         "engine_info": best.get("engine_info"),
@@ -292,7 +287,7 @@ def main():
                 break
         set_key(ini, name, "prompt-batch", best["prompt_batch"])
         gpu = sh("nvidia-smi --query-gpu=name,memory.total --format=csv,noheader").stdout.strip()
-        commit = (re.search(r'UNBIASED_COMMIT:\s*"([0-9a-f]+)"', open(os.path.join(ROOT, "compose.yml")).read()) or [None, ""])[1]
+        commit = (re.search(r'POLYSTRATA_COMMIT:\s*"([0-9a-f]+)"', open(os.path.join(ROOT, "compose.yml")).read()) or [None, ""])[1]
         rec = build_record(name, kv, ctx, cands, best, commit, gpu)
         json.dump(rec, open(os.path.join(rec_dir, name + ".json"), "w"), indent=1)
         inherit(ini, rec_dir, name, sibs)

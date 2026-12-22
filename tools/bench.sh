@@ -24,8 +24,8 @@
 # Backends: llama-cpp (llama-cpp/models.ini), prism-llama-cpp
 # (prism-llama-cpp/models.ini, the PrismML fork), raon-llama-cpp
 # (raon-llama-cpp/models.ini, KRAFTON's fork for Raon) and inkling-llama-cpp
-# (inkling-llama-cpp/models.ini, Unsloth's build for Inkling 2) are benchable; unbiased-strata
-# (unbiased-strata/models.ini, UnbiasedStrata for Qwen4: not llama.cpp) takes `fetch`, `batch` and `all`
+# (inkling-llama-cpp/models.ini, Unsloth's build for Inkling 2) are benchable; poly-strata
+# (poly-strata/models.ini, PolyStrata for Qwen4: not llama.cpp) takes `fetch`, `batch` and `all`
 # (fetch, then tools/strata_bench.py finds its prompt-batch); ollama and nllb
 # are stubs (no benchmark support yet). The subcommands pick the backend from the
 # model names given; the interactive menu asks; --backend=<name> (or env
@@ -63,13 +63,13 @@ LOG_FILE="$LOG_DIR/bench_$(date +%Y%m%d-%H%M).log"
 # <name>/models/ (bench JSONs), compose service <name>, container cortex-<name>-1.
 # Every engine below reads INI / MODELS_DIR / SERVICE / DOCKER_LOG, so selecting
 # a backend is only setting these four.
-BENCH_BACKENDS="llama-cpp prism-llama-cpp raon-llama-cpp inkling-llama-cpp unbiased-strata"
+BENCH_BACKENDS="llama-cpp prism-llama-cpp raon-llama-cpp inkling-llama-cpp poly-strata"
 # Backends that are not llama.cpp (a router.py in front of another engine). The llama.cpp tuning (batch/ubatch/MTP,
 # residency, ctxmax) drives llama-server keys they do not have, so they take only:
 #   fetch <names>   download the weights into the shared HF cache
 #   batch <names>   fetch, then find the engine's prompt-batch (tools/strata_bench.py; record in <backend>/models/)
 #   all <names>     the same as batch (the whole suite for these backends)
-NON_LLAMA_BACKENDS="unbiased-strata"
+NON_LLAMA_BACKENDS="poly-strata"
 STUB_BACKENDS="ollama nllb"     # in cortex, but bench.sh has no engine for them yet
 BACKEND="" INI="" MODELS_DIR="" SERVICE="" DOCKER_LOG=""
 use_backend() {
@@ -6961,7 +6961,7 @@ case " $NON_LLAMA_BACKENDS " in
         echo "ERROR: $BACKEND is not a llama.cpp router; bench.sh takes only these commands for it:"
         echo "       tools/bench.sh fetch <names>   download the weights"
         echo "       tools/bench.sh all <names>     fetch, then find the best prompt-batch (also: batch)"
-        echo "       (names are sections of $BACKEND/models.ini; method: docs/reference/unbiasedstrata-tuning.md)"
+        echo "       (names are sections of $BACKEND/models.ini; method: docs/reference/polystrata.md)"
         exit 1 ;;
     esac ;;
 esac
@@ -7362,7 +7362,7 @@ case "$CMD" in
     echo "       bench.sh mtp <models...>                    # n_max/p_min tuning, then MTP on/off A/B"
     echo "       bench.sh mtpab <heads...>                   # A/B only on a tuned entry → bench → family"
     echo "       bench.sh bench <models...>                  # benchmark JSON record"
-    echo "       global flags: --no-early-ab --backend=llama-cpp|prism-llama-cpp|raon-llama-cpp|inkling-llama-cpp|unbiased-strata (default: from the model names) --no-inherit --reset-parent --thorough --strict --refine=64|coarse|off --no-confirm|--batch-only"
+    echo "       global flags: --no-early-ab --backend=llama-cpp|prism-llama-cpp|raon-llama-cpp|inkling-llama-cpp|poly-strata (default: from the model names) --no-inherit --reset-parent --thorough --strict --refine=64|coarse|off --no-confirm|--batch-only"
     echo "       env: BENCH_THOROUGH=1 selects the thorough (legacy) tuners; discover is the default"
     echo "       env: BENCH_REFINE=64|coarse|off sets the discover refinement depth (default 64)"
     exit 1
