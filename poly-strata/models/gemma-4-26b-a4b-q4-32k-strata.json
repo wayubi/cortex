@@ -1,0 +1,95 @@
+{
+ "model": "gemma-4-26b-a4b-q4-32k-strata",
+ "ctx": 32768,
+ "batch": 1024,
+ "bench_date": "2026-12-22T15:21:27",
+ "bench_method": "strata_bench.py v1",
+ "backend": "poly-strata",
+ "config": {
+  "temp": "1.0",
+  "top_k": "64",
+  "top_p": "0.95",
+  "hf": "unsloth/gemma-4-26B-A4B-it-qat-GGUF:UD-Q4_K_XL",
+  "quant": "UD-Q4_K_XL",
+  "reasoning": "off",
+  "ctx": 32768,
+  "batch": 1024
+ },
+ "bench": {
+  "max_tokens": 800,
+  "prefill_prompt_tokens": 24026,
+  "build_info": "poly-strata bb3381b",
+  "engine_args": null
+ },
+ "speed": {
+  "prefill_t_s": 1589.7,
+  "prefill_ms": 15113.5,
+  "prefill_ms_per_tok": 0.629,
+  "decode_t_s": 81.2,
+  "decode_ms": 9852.2,
+  "decode_ms_per_tok": 12.3153
+ },
+ "mtp": {
+  "acceptance": null,
+  "drafter": "none",
+  "ab": {
+   "decision": "off",
+   "speedup": null,
+   "candidates": [
+    {
+     "drafter": "none",
+     "ok": true,
+     "prefill_tok_s": 1668.7,
+     "rounds": [
+      77.3,
+      77.2,
+      77.2
+     ],
+     "decode_tok_s": 77.3,
+     "drafted": 0,
+     "acceptance": null
+    }
+   ]
+  }
+ },
+ "hardware": {
+  "gpu": "NVIDIA GeForce RTX 3060, 12288 MiB",
+  "run": {
+   "peak_vram_mib": 11564,
+   "ram_used_mib": 37632
+  }
+ },
+ "engine_info": {
+  "expert_slots": "2832",
+  "experts_total": "3840"
+ },
+ "discover": {
+  "mode": "prompt-batch sweep",
+  "pick": 1024,
+  "pick_rule": "highest prefill that passes the gates; climb stops at a prefill gain under 3%",
+  "best_prefill": 1589.7,
+  "output_hash_differs_at": [
+   2048
+  ],
+  "ladder": [
+   {
+    "batch": 1024,
+    "status": "PASS",
+    "prefill": 1589.7,
+    "decode": 81.2,
+    "load_s": 17.4,
+    "fixed_hash": "db50b34de130",
+    "reason": null
+   },
+   {
+    "batch": 2048,
+    "status": "PASS",
+    "prefill": 1333.95,
+    "decode": 77.2,
+    "load_s": 17.5,
+    "fixed_hash": "f13880733bb6",
+    "reason": "ok"
+   }
+  ]
+ }
+}
