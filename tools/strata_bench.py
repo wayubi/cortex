@@ -16,8 +16,8 @@ usage: strata_bench.py [--drafters] [--no-inherit] <models.ini> <models dir> <en
   prompt-batch  1024, 2048, 4096, 8192 (prefill; also run without --drafters, which changes nothing else)
   full context  the result must answer a prompt filling ctx-size, or prompt-batch is halved until it does
   expert-profile  the first reply after a load, with a learned expert profile against without
-  optional      only with STRATA_OPTIONAL=1: settings that change the model's output (kv formats, PolyStrata's
-                small-card flags), measured and reported in the record, never applied
+  optional      settings that change the model's output, measured and reported in the record, never applied:
+                PolyStrata's small-card flags where it has them, and with STRATA_OPTIONAL=1 the kv formats too
 
 Every comparison alternates: in each of ROUNDS rounds every candidate, the current setting included, gets a restart,
 the same warm-up and the same prompts and seed, in rotating order; a candidate not ahead in the first round is not
@@ -841,11 +841,13 @@ def tune_profile(ini, name, reports):
 
 
 def output_changing(kv):
-    """Settings that change the model's output: {label: keys}. kv formats the engine's help lists for the family,
-    and the flags PolyStrata's setup uses for it on a card that cannot hold every expert."""
+    """Settings that change the model's output: {label: keys}. The flags PolyStrata's setup uses for the family on a
+    card that cannot hold every expert, and with STRATA_OPTIONAL=1 the kv formats the engine's help lists for it."""
     hf, arch = (kv.get("hf") or "").lower(), kv.get("arch") or ""
     formats = ["nvfp4", "q4_0"] if arch == "qwen4exp" else ["int8", "int8k"] if "gemma-4" in hf else \
         ["fp8"] if "inkling" in hf else []
+    if os.environ.get("STRATA_OPTIONAL") != "1":
+        formats = []
     out = {"kv=%s" % f: {"kv": f} for f in formats if f != kv.get("kv")}
     try:
         extras = [c["extra"] for c in catalog(kv.get("hf") or "") if "extra" in c]
@@ -1042,8 +1044,7 @@ def main():
         raise
     # the tuned result is saved: a failure from here on keeps it
     if drafters:
-        optional = [measure_optional] if os.environ.get("STRATA_OPTIONAL") == "1" else []
-        for stage in [tune_profile] + optional:
+        for stage in (tune_profile, measure_optional):
             keep = open(ini).read()
             try:
                 stage(ini, name, reports)

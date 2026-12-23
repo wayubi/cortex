@@ -42,8 +42,8 @@ thinking and which would turn MTP off. A request can still name a lower `reasoni
 
 `tools/bench.sh all <entry>` tunes one knob at a time, keeping each pick for the next: drafter, repeat guessing
 (`lookup`), how far ahead it guesses (`window`, `mtp-window`), `leviathan`, `threads`, `prompt-batch`, a full-context
-check, and a learned expert profile. With `STRATA_OPTIONAL=1`, settings that change the model's output (`kv` formats,
-PolyStrata's small-card flags) are also measured and reported in the record, never applied. `batch` runs only the `prompt-batch` step and the
+check, and a learned expert profile. Settings that change the model's output are measured and reported in the record,
+never applied: PolyStrata's small-card flags where it has them, and with `STRATA_OPTIONAL=1` the `kv` formats too. `batch` runs only the `prompt-batch` step and the
 full-context check. A change is taken only when it beats the current value in every one of three alternating rounds by
 more than 3% and twice the current value's own spread. A value not ahead in the first round is not run again. The method and its gates are in the header of
 `tools/strata_bench.py`. Each run restarts the engine: Gemma 4 26B at 32k took 75 restarts and

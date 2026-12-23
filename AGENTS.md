@@ -149,8 +149,8 @@ resident one. `slot_cache` is off. Build: `docker compose --profile build build 
 `tools/bench.sh all <entry>` tunes one knob at a time in alternating rounds (`tools/strata_bench.py`): the `drafter`
 (none, Qwen4's built-in MTP, or an external one from `poly-strata/drafters.json`, which it fills from PolyStrata's
 catalog or a Hugging Face search), guessing, `threads`, `prompt-batch`, a full-context check and a learned expert
-profile; `STRATA_OPTIONAL=1` also measures
-settings that change the model's output, which are only reported. llama.cpp tuning (batch, MTP, residency) does not
+profile; Settings that change the model's output are only reported
+(PolyStrata's small-card flags; `kv` formats with `STRATA_OPTIONAL=1`). llama.cpp tuning (batch, MTP, residency) does not
 apply, so only `fetch`, `bench`, `batch` and `all` run for it; its record's speeds come from the same requests as
 llama.cpp's. How the router drives PolyStrata, and what has
 been checked: `docs/reference/polystrata.md`.
