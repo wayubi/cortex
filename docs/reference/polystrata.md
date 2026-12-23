@@ -40,22 +40,40 @@ thinking and which would turn MTP off. A request can still name a lower `reasoni
 
 ## Benchmark method
 
-`tools/bench.sh all <entry>` first compares drafters and writes the winner to the entry as `drafter`, then runs the
-`prompt-batch` sweep; `batch` runs only the sweep. The method and its gates are in the header of
-`tools/strata_bench.py`.
+`tools/bench.sh all <entry>` tunes one knob at a time, keeping each pick for the next: drafter, repeat guessing
+(`lookup`), how far ahead it guesses (`window`, `mtp-window`), `leviathan`, `threads`, `prompt-batch`, a full-context
+check, and a learned expert profile. With `STRATA_OPTIONAL=1`, settings that change the model's output (`kv` formats,
+PolyStrata's small-card flags) are also measured and reported in the record, never applied. `batch` runs only the `prompt-batch` step and the
+full-context check. A change is taken only when it beats the current value in every one of three alternating rounds by
+more than 3% and twice the current value's own spread. A value not ahead in the first round is not run again. The method and its gates are in the header of
+`tools/strata_bench.py`. Each run restarts the engine: Gemma 4 26B at 32k took 75 restarts and
+about 95 minutes with the output-changing settings included and before early dropping.
+
+**Speeds that compare with llama.cpp.** A record's `speed` and `request` blocks, the columns of `full-metrics.md`, come
+from the same requests `bench.sh` makes for a llama.cpp entry (a 75%-of-context prompt, then its long report prompt to a
+natural stop, one request each), at the end of `all` and `batch`. `bench.sh bench <entry>` takes only this measurement
+and changes no setting. The tuning comparisons use shorter prompts of their own and stay in `tune` and `discover`.
+Records written before 2026-12-23 hold speeds from 800-token essays and do not compare until re-measured.
+
+The drafter candidates:
 
 | Model | Candidates |
 |---|---|
 | Qwen4-35B-A3B | `none`, `mtp` (built in), `dflash2` |
 | Inkling 2 Mini | `none`, `dflash2`, `dspark` |
+| Gemma 4 26B-A4B | `none`, `mtp` (Google's draft model, a separate GGUF) |
 
-The external drafters, with their expected sizes and checksums, are `DRAFTERS` in `poly-strata/router.py` (from
-PolyStrata's setup). `bench.sh all` downloads the ones it compares; `bench.sh fetch` downloads the one an entry names.
-The comparison measures decode speed on short prompts; the long prompt of each candidate is a memory gate and reports
-prefill, but writing speed after a long context is not compared.
-Replies are capped at 1200 tokens, so a thinking model may spend much of one reasoning.
+The external drafters, with their repository, sizes and checksums, are `poly-strata/drafters.json`, which the router
+reads at each load. `bench.sh all` fills it before comparing: from PolyStrata's own catalog (`setup.py` in the image,
+matched on repo and quant), and, for an `mtp-*.gguf` or `dspark-*.gguf` that neither the catalog nor the file has, from a
+Hugging Face search (`tools/find_drafter.py`; no MTP search for Qwen4, which has it built in). DFlash2 drafters come
+only from the catalog and the file. The engine may not load what a search finds;
+the comparison decides. In a record, `mtp.ab.decision`
+`untested` means there was no drafter to try, and `failed` that every one failed. `bench.sh all` downloads the
+drafters it compares; `bench.sh fetch` downloads the one an entry names.
+### Results, 2026-12-21 (RTX 3060 12 GB, 128K)
 
-### Results, 2026-12-21 (RTX 3060 12 GB, 128K, `bench.sh all`)
+From the earlier method (drafter and `prompt-batch` only, one run each, `lookup` off).
 
 Decode tok/s on the three short prompts, served sampling; in brackets the gain over `none`.
 
@@ -80,4 +98,6 @@ would pass `terminal/data/expert-profile-inkling-mini.txt` (looped layers 6-17 w
 48.9 tok/s with it, 46.2 and 50.5 without, prefill of 24K tokens 761 and 765 tok/s. No difference beyond the spread
 between runs, so it is not loaded. PolyStrata's other Qwen4 file (`terminal/data/expert-profile-qwen4.txt`) is untested.
 
-Not done: tuning of `kv`, threads or `engine-args`, the persisted expert profile, and slot saving across model swaps.
+Not done when these were measured: tuning of `kv`, threads or `engine-args`, the persisted expert profile, and slot saving
+across model swaps. `bench.sh all` now covers all but the last; it has not been run on the real engine yet. The earlier
+bench's check that greedy output matched across `prompt-batch` values is no longer made.

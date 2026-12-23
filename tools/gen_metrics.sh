@@ -67,6 +67,8 @@ def bench_row(d):
     ab = m.get('ab') or {}
     if ab.get('decision') in ('on', 'off'):
         mtp_ab = f"{ab['decision']} ×{ab['speedup']:.2f}" if ab.get('speedup') else ab['decision']
+    elif ab.get('decision') in ('untested', 'failed', 'removed'):
+        mtp_ab = ab['decision']
     elif ab.get('decision'):
         mtp_ab = 'inconc.'
     else:

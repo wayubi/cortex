@@ -32,14 +32,23 @@ def bases(repo):
     return [base] if isinstance(base, str) else base
 
 
-def drafts(model, kind):
-    """The `<kind>-*.gguf` files in a repo's file list."""
+def parents(repo):
+    """bases(), but a base that is private or gone ends that branch instead of the whole search."""
+    try:
+        return bases(repo)
+    except OSError:
+        return []
+
+
+def drafts(model, kind, nested=False):
+    """The `<kind>-*.gguf` files in a repo's file list; with `nested`, those in folders too."""
     files = [s["rfilename"] for s in model.get("siblings", [])]
-    return sorted(f for f in files if f.lower().startswith(kind + "-") and f.endswith(".gguf"))
+    name = (lambda f: f.split("/")[-1]) if nested else (lambda f: f)
+    return sorted(f for f in files if name(f).lower().startswith(kind + "-") and f.endswith(".gguf"))
 
 
-def shipped(repo, kind):
-    return drafts(get(f"{API}/{repo}"), kind)
+def shipped(repo, kind, nested=False):
+    return drafts(get(f"{API}/{repo}"), kind, nested)
 
 
 def linked(repo):
@@ -58,7 +67,7 @@ def qat(repo):
     return "qat" in re.split(r"[^a-z0-9]+", repo.split("/")[-1].lower())
 
 
-def find(repo, kind):
+def find(repo, kind, nested=False):
     level, seen = list(dict.fromkeys(bases(repo) + linked(repo))), {repo}
     for _ in range(3):
         found = {}
@@ -70,13 +79,13 @@ def find(repo, kind):
             except OSError:
                 continue
             for m in models:
-                files = drafts(m, kind)
+                files = drafts(m, kind, nested)
                 if files and m["id"] != repo:
                     found[m["id"]] = ((qat(m["id"]) == qat(repo), m.get("downloads", 0)), files[0])
         if found:
             return [(r, f) for r, (_, f) in sorted(found.items(), key=lambda x: x[1][0], reverse=True)]
         seen.update(level)
-        level = [b for base in level for b in bases(base) if b not in seen]
+        level = [b for base in level for b in parents(base) if b not in seen]
     return []
 
 

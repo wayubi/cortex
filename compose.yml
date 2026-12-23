@@ -278,6 +278,8 @@ services:
     volumes:
       - llama-cpp_data:/root/.cache/huggingface:ro
       - ./poly-strata/models.ini:/models.ini:ro
+      - ./poly-strata/drafters.json:/drafters.json:ro
+      - poly-strata_profiles:/var/lib/poly-strata/profiles
       - /opt/cortex-models:/opt/cortex-models:ro
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
@@ -453,6 +455,7 @@ volumes:
   nllb_data:
   pi_data:
   opencode_data:
+  poly-strata_profiles:
 
 networks:
   cortex_network:

@@ -25,8 +25,8 @@
 # (prism-llama-cpp/models.ini, the PrismML fork), raon-llama-cpp
 # (raon-llama-cpp/models.ini, KRAFTON's fork for Raon) and inkling-llama-cpp
 # (inkling-llama-cpp/models.ini, Unsloth's build for Inkling 2) are benchable; poly-strata
-# (poly-strata/models.ini, PolyStrata for Qwen4: not llama.cpp) takes `fetch`, `batch` and `all`
-# (fetch, then tools/strata_bench.py finds its prompt-batch); ollama and nllb
+# (poly-strata/models.ini, PolyStrata for Qwen4: not llama.cpp) takes `fetch`, `bench`, `batch` and `all`
+# (fetch, then tools/strata_bench.py tunes it: `batch` the prompt-batch, `all` every knob); ollama and nllb
 # are stubs (no benchmark support yet). The subcommands pick the backend from the
 # model names given; the interactive menu asks; --backend=<name> (or env
 # BENCH_BACKEND) forces one. Requests always go through openresty :8080, which
@@ -67,8 +67,9 @@ BENCH_BACKENDS="llama-cpp prism-llama-cpp raon-llama-cpp inkling-llama-cpp poly-
 # Backends that are not llama.cpp (a router.py in front of another engine). The llama.cpp tuning (batch/ubatch/MTP,
 # residency, ctxmax) drives llama-server keys they do not have, so they take only:
 #   fetch <names>   download the weights into the shared HF cache
-#   batch <names>   fetch, then find the engine's prompt-batch (tools/strata_bench.py; record in <backend>/models/)
-#   all <names>     fetch, compare the drafters and keep a winner (entry's `drafter`), then as batch
+#   bench <names>   fetch, then record the speeds as for a llama.cpp entry (same requests; changes no setting)
+#   batch <names>   fetch, find the engine's prompt-batch and check a full context (tools/strata_bench.py; record in <backend>/models/)
+#   all <names>     fetch, tune every knob (drafter, guessing, threads, prompt-batch ...) in alternating rounds; hours per head
 NON_LLAMA_BACKENDS="poly-strata"
 STUB_BACKENDS="ollama nllb"     # in cortex, but bench.sh has no engine for them yet
 BACKEND="" INI="" MODELS_DIR="" SERVICE="" DOCKER_LOG=""
@@ -6960,10 +6961,11 @@ lshow "  Backend: $BACKEND ($INI)"
 case " $NON_LLAMA_BACKENDS " in
   *" $BACKEND "*)
     case "${1:-}" in
-      fetch|batch|all) [ "$#" -ge 2 ] || { echo "ERROR: name the model(s): tools/bench.sh ${1:-all} <names from $BACKEND/models.ini>"; exit 1; } ;;
+      fetch|bench|batch|all) [ "$#" -ge 2 ] || { echo "ERROR: name the model(s): tools/bench.sh ${1:-all} <names from $BACKEND/models.ini>"; exit 1; } ;;
       *)
         echo "ERROR: $BACKEND is not a llama.cpp router; bench.sh takes only these commands for it:"
         echo "       tools/bench.sh fetch <names>   download the weights"
+        echo "       tools/bench.sh bench <names>   record the speeds as for a llama.cpp entry"
         echo "       tools/bench.sh all <names>     fetch, then find the best prompt-batch (also: batch)"
         echo "       (names are sections of $BACKEND/models.ini; method: docs/reference/polystrata.md)"
         exit 1 ;;
@@ -7169,7 +7171,7 @@ fi
 case " $NON_LLAMA_BACKENDS " in
   *" $BACKEND "*)
     case "$CMD" in
-      batch|all)
+      batch|all|bench)
         FAILED=0
         for m in "$@"; do
           grep -qxF "[$m]" "$INI" || { echo "ERROR: [$m] is not in $INI"; FAILED=$((FAILED + 1)); continue; }
@@ -7177,6 +7179,7 @@ case " $NON_LLAMA_BACKENDS " in
           lshow "=== ${CMD^^}: $m ($BACKEND) ==="
           fetch_model "$m" || { FAILED=$((FAILED + 1)); continue; }
           BENCH_INI_MARK="$INI_LOADED_MARK" python3 "$ROOT/tools/strata_bench.py" $([ "$CMD" = all ] && echo --drafters) \
+            $([ "$CMD" = bench ] && echo --standard) \
             $([ "$INHERIT_MODE" -eq 0 ] && echo --no-inherit) "$INI" "$ROOT/$BACKEND/models" "$m" \
             || FAILED=$((FAILED + 1))
         done

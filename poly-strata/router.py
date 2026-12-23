@@ -28,7 +28,12 @@ Preset keys (anything else fails the load with a message, rather than being igno
   temp, top-k, top-p, min-p, presence-penalty   sampling defaults (a request's own fields win)
   reasoning              off: no thinking unless a request asks; on: model default
   reasoning-effort       thinking level of requests that name none, a number (Inkling: 0 to 0.99)
-  drafter                none, mtp (Qwen4's built-in layer), dflash2 or dspark (DRAFTERS); unset: the engine's default
+  lookup, window,        the engine flags of those names (tools/strata_bench.py tunes them); each replaces the
+  mtp-window             same flag in engine-args
+  leviathan              on: --leviathan (drafting that keeps the sampling distribution at temperature > 0)
+  expert-profile         on: the engine learns which experts are used, in a file per model under POLY_WORK/profiles
+  drafter                none, or a kind: mtp (the one listed in drafters.json, else the model's built-in layer),
+                         dflash2 or dspark (drafters.json); unset: the engine's default
 """
 import http.client
 import http.server
@@ -53,30 +58,19 @@ CHILD = ("127.0.0.1", int(os.environ.get("CHILD_PORT", "8090")))
 LOAD_TIMEOUT = int(os.environ.get("LOAD_TIMEOUT", "900"))
 STOP_TIMEOUT = 60
 KEYS = {"hf", "hf-file", "arch", "ctx-size", "kv", "threads", "prompt-batch", "engine-args",
-        "temp", "top-k", "top-p", "min-p", "presence-penalty", "reasoning", "reasoning-effort", "drafter"}
+        "temp", "top-k", "top-p", "min-p", "presence-penalty", "reasoning", "reasoning-effort", "drafter",
+        "lookup", "window", "mtp-window", "leviathan", "expert-profile"}
+# preset keys that are one engine flag each; a key replaces the same flag in engine-args
+FLAG_KEYS = {"lookup": "--lookup", "window": "--window", "mtp-window": "--mtp-window"}
 SAMPLING = {"temp": ("temperature", float), "top-k": ("top_k", int), "top-p": ("top_p", float),
             "min-p": ("min_p", float), "presence-penalty": ("presence_penalty", float)}
 PROXY = {"GET": {"/props", "/slots"},
          "POST": {"/v1/chat/completions", "/v1/messages", "/v1/messages/count_tokens", "/v1/responses"}}
 HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "host",
        "proxy-authenticate", "proxy-authorization", "origin"}
-# External drafters per model repo, from PolyStrata's setup.py: kind -> (repo, [(file, bytes, sha256)]); the first file
-# is the one given to the engine. tools/strata_bench.py downloads and compares them.
-DRAFTERS = {
-    "unsloth/Qwen4-35B-A3B-GGUF": {
-        "dflash2": ("RadixArk/Qwen4-35B-A3B-Dflash2", [
-            ("model.safetensors", 790326352,
-             "50dd263ecee4e8e8ec26c1a7c3d3b9630450305483c35cad2f4b60cb7ad3dc9d"),
-            ("config.json", 2072,
-             "62812584d0cb5a1824a8141d7996cd546a97df952fe785a8e6e0c07e96a0801f")])},
-    "unsloth/Inkling-2-Mini-GGUF": {
-        "dflash2": ("strata-engine/Inkling-2-Mini-DFlash2", [
-            ("Inkling-2-Mini-DFlash2-mix.safetensors", 551600700,
-             "cf7dbb08560dfd99544af0cdbab2915406fc571f516b19aff0fe113b9458d387")]),
-        "dspark": ("unsloth/Inkling-2-Mini-GGUF", [
-            ("dspark-Inkling-2-Mini-Q8_0.gguf", 402278560,
-             "2ec78510da837e8fc3be54a14757a0c5fbd2d8d9e85a0d92853fafdf674f3773")])},
-}
+# External drafters: drafters.json, {model repo: {kind: {"repo", "files": [[file, bytes, sha256], ...], "source"}}}; the
+# first file is the one given to the engine. tools/strata_bench.py adds to it, downloads and compares them.
+DRAFTERS_FILE = os.environ.get("DRAFTERS_FILE", "/drafters.json")
 START = int(time.time())
 
 
@@ -129,17 +123,55 @@ def resolve_model(hf, hf_file):
     return pick[0], ""
 
 
+def without_flag(args, flag, takes_value=True):
+    out, i = [], 0
+    while i < len(args):
+        if args[i] == flag:
+            i += 2 if takes_value else 1
+        else:
+            out.append(args[i])
+            i += 1
+    return out
+
+
+def tuning_args(p, engine_args, model_file):
+    """engine-args with the preset's own tuning keys applied."""
+    args = list(engine_args)
+    for key, flag in FLAG_KEYS.items():
+        if p.get(key):
+            args = without_flag(args, flag) + [flag, p[key]]
+    if p.get("leviathan"):
+        args = without_flag(args, "--leviathan", False) + (["--leviathan"] if p["leviathan"] == "on" else [])
+    if p.get("expert-profile") == "on":
+        os.makedirs(os.path.join(WORK, "profiles"), exist_ok=True)
+        args = without_flag(args, "--expert-profile") + ["--expert-profile",
+                                                         os.path.join(WORK, "profiles", model_file + ".prof")]
+    return args
+
+
+def drafters():
+    """The drafter list, read each time: the bench adds to it while the router runs."""
+    try:
+        with open(DRAFTERS_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
 def drafter_args(p):
     """(engine arguments for the preset's `drafter`, "") or (None, why)."""
     kind = p.get("drafter", "")
-    if kind in ("", "mtp"):
+    if kind == "":
         return [], ""
     if kind == "none":
         return ["--no-draft"], ""
     repo = p.get("hf", "").partition(":")[0]
-    if kind not in DRAFTERS.get(repo, {}):
-        return None, f"no {kind} drafter is known for {repo}"
-    drepo, files = DRAFTERS[repo][kind]
+    ext = drafters().get(repo, {}).get(kind)
+    if ext is None:
+        if kind == "mtp":      # no external one listed: the model's built-in layer (Qwen4)
+            return [], ""
+        return None, f"no {kind} drafter is listed for {repo} in drafters.json"
+    drepo, files = ext["repo"], ext["files"]
     paths = []
     for name, size, _ in files:
         path, why = resolve_model(drepo, name)
@@ -196,7 +228,8 @@ class Model:
                           ("prompt-batch", "--prompt-batch")):
             if p.get(key):
                 args += [flag, p[key]]
-        args = ["--model"] + args + shlex.split(p.get("engine-args", ""))
+        args = ["--model"] + args + tuning_args(p, shlex.split(p.get("engine-args", "")),
+                                                os.path.basename(os.path.realpath(path)))
         extra, why = drafter_args(p)
         if extra is None:
             return None, why

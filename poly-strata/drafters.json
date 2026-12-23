@@ -1,0 +1,57 @@
+{
+ "unsloth/Qwen4-35B-A3B-GGUF": {
+  "dflash2": {
+   "repo": "RadixArk/Qwen4-35B-A3B-Dflash2",
+   "files": [
+    [
+     "model.safetensors",
+     790326352,
+     "50dd263ecee4e8e8ec26c1a7c3d3b9630450305483c35cad2f4b60cb7ad3dc9d"
+    ],
+    [
+     "config.json",
+     2072,
+     "62812584d0cb5a1824a8141d7996cd546a97df952fe785a8e6e0c07e96a0801f"
+    ]
+   ],
+   "source": "PolyStrata setup, added by hand"
+  }
+ },
+ "unsloth/Inkling-2-Mini-GGUF": {
+  "dflash2": {
+   "repo": "strata-engine/Inkling-2-Mini-DFlash2",
+   "files": [
+    [
+     "Inkling-2-Mini-DFlash2-mix.safetensors",
+     551600700,
+     "cf7dbb08560dfd99544af0cdbab2915406fc571f516b19aff0fe113b9458d387"
+    ]
+   ],
+   "source": "PolyStrata setup, added by hand"
+  },
+  "dspark": {
+   "repo": "unsloth/Inkling-2-Mini-GGUF",
+   "files": [
+    [
+     "dspark-Inkling-2-Mini-Q8_0.gguf",
+     402278560,
+     "2ec78510da837e8fc3be54a14757a0c5fbd2d8d9e85a0d92853fafdf674f3773"
+    ]
+   ],
+   "source": "PolyStrata setup, added by hand"
+  }
+ },
+ "unsloth/gemma-4-26B-A4B-it-qat-GGUF": {
+  "mtp": {
+   "repo": "unsloth/gemma-4-26B-A4B-it-qat-GGUF",
+   "files": [
+    [
+     "MTP/mtp-gemma-4-26B-A4B-it-Q8_0.gguf",
+     461785600,
+     "75f58e20c32281d1adc086c0569d53f147e8d81a7b8493cf4a73a028415f67af"
+    ]
+   ],
+   "source": "PolyStrata catalog"
+  }
+ }
+}

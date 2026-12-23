@@ -146,9 +146,13 @@ top-level `external: true`) and must exist before `up`.
 fails the load, so a llama-server key does not silently do nothing). One engine at a time; loading a model unloads the
 resident one. `slot_cache` is off. Build: `docker compose --profile build build poly-strata-build` (pinned commit in
 `compose.yml`, CUDA version in `poly-strata/Dockerfile`; the engine is compiled for the build machine's CPU).
-`tools/bench.sh all <entry>` picks the entry's `drafter` (none, Qwen4's built-in MTP, or an external DFlash2/DSpark one
-from `router.py`'s `DRAFTERS`), then finds `prompt-batch` (`tools/strata_bench.py`); llama.cpp tuning (batch, MTP,
-residency) does not apply, so only `fetch`, `batch` and `all` run for it. How the router drives PolyStrata, and what has
+`tools/bench.sh all <entry>` tunes one knob at a time in alternating rounds (`tools/strata_bench.py`): the `drafter`
+(none, Qwen4's built-in MTP, or an external one from `poly-strata/drafters.json`, which it fills from PolyStrata's
+catalog or a Hugging Face search), guessing, `threads`, `prompt-batch`, a full-context check and a learned expert
+profile; `STRATA_OPTIONAL=1` also measures
+settings that change the model's output, which are only reported. llama.cpp tuning (batch, MTP, residency) does not
+apply, so only `fetch`, `bench`, `batch` and `all` run for it; its record's speeds come from the same requests as
+llama.cpp's. How the router drives PolyStrata, and what has
 been checked: `docs/reference/polystrata.md`.
 
 ## Client agents (`pi`, `opencode`)
@@ -212,7 +216,7 @@ disk, 4.1 s from its NVMe copy).
 
 ## Benchmarking
 
-`tools/bench.sh` tunes and records llama.cpp router entries (`poly-strata` takes `fetch`, `batch` and `all`: weights into the HF cache, then its drafter comparison and prompt-batch sweep): batch, MTP settings, then a benchmark
+`tools/bench.sh` tunes and records llama.cpp router entries (`poly-strata` takes `fetch`, `bench`, `batch` and `all`: weights into the HF cache, then its own knob tuning): batch, MTP settings, then a benchmark
 JSON in `<backend>/models/`. Usage is in its header. **Method and evidence:
 `docs/reference/benchmarking.md`.** What must not break:
 
@@ -295,7 +299,7 @@ cortex/
 ├── llama-cpp/               # Dockerfile (every router's build), slot-cache-entrypoint.sh,
 │                            # models.ini, drafters.json, models/ (bench JSONs)
 ├── prism-llama-cpp/, raon-llama-cpp/, inkling-llama-cpp/   # models.ini, models/
-├── poly-strata/         # Dockerfile, router.py (router API shim), models.ini, models/ (bench JSONs)
+├── poly-strata/         # Dockerfile, router.py (router API shim), models.ini, drafters.json, models/ (bench JSONs)
 ├── nllb/                    # Dockerfile, entrypoint.sh, server.py
 ├── pi/                      # Dockerfile, entrypoint.sh (model sync at start)
 ├── opencode/                # Dockerfile, entrypoint.sh, opencode-pair-url.sh, agents/, commands/
