@@ -2,133 +2,419 @@
  "model": "inkling-2-mini-q4-128k-strata-think",
  "ctx": 131072,
  "batch": 2048,
- "bench_date": "2026-12-21T18:04:44",
- "bench_method": "strata_bench.py v1",
+ "bench_date": "2026-12-23T15:36:51",
+ "bench_method": "strata_bench.py v2",
  "backend": "poly-strata",
  "config": {
   "temp": "1.0",
   "top_k": "0",
   "top_p": "1.0",
   "min_p": "0.00",
+  "threads": "19",
   "cache_type_k": "q8_0",
   "cache_type_v": "q8_0",
   "hf": "unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_XL",
   "quant": "UD-Q4_K_XL",
   "reasoning": "on",
   "ctx": 131072,
-  "batch": 2048
+  "batch": 2048,
+  "lookup": "0"
  },
  "bench": {
-  "max_tokens": 800,
-  "prefill_prompt_tokens": 112183,
+  "max_tokens": 4000,
+  "prefill_prompt_tokens": 94259,
   "build_info": "poly-strata bb3381b",
-  "engine_args": null
+  "engine_args": "--lookup 0 --tail-skip 0 --defer-rank -1 --route-top 0 --conversation-cache-mib 0",
+  "decode_prompt_tokens": 109
  },
  "speed": {
-  "prefill_t_s": 597.15,
-  "prefill_ms": 187864.0,
-  "prefill_ms_per_tok": 1.6746,
-  "decode_t_s": 38.1,
-  "decode_ms": 20997.4,
-  "decode_ms_per_tok": 26.2467
+  "prefill_t_s": 655.6,
+  "prefill_ms": 143762.4,
+  "prefill_ms_per_tok": 1.525,
+  "decode_t_s": 49.9,
+  "decode_ms": 77750.0,
+  "decode_ms_per_tok": 20.039
  },
  "mtp": {
-  "acceptance": 0.625,
-  "drafter": "dflash2",
+  "acceptance": null,
+  "drafter": "none",
   "ab": {
-   "decision": "on",
-   "speedup": 1.088,
+   "decision": "off",
+   "speedup": 0.976,
    "candidates": [
     {
      "drafter": "none",
      "ok": true,
-     "prefill_tok_s": 532.7,
      "rounds": [
-      46.5,
-      46.3,
-      46.9
+      45.0
      ],
-     "decode_tok_s": 46.6,
-     "drafted": 0,
-     "acceptance": null
+     "decode_tok_s": 45.0,
+     "acceptance": null,
+     "reason": null
     },
     {
      "drafter": "dflash2",
      "ok": true,
-     "prefill_tok_s": 608.1,
      "rounds": [
-      49.3,
-      50.1,
-      52.8
+      43.9
      ],
-     "decode_tok_s": 50.7,
-     "drafted": 8246,
-     "acceptance": 0.625
+     "decode_tok_s": 43.9,
+     "acceptance": 0.629,
+     "reason": "not ahead in the first round"
     },
     {
      "drafter": "dspark",
      "ok": true,
-     "prefill_tok_s": 608.8,
      "rounds": [
-      46.8,
-      46.4,
-      47.8
+      43.7
      ],
-     "decode_tok_s": 47.0,
-     "drafted": 7378,
-     "acceptance": 0.584
+     "decode_tok_s": 43.7,
+     "acceptance": 0.621,
+     "reason": "not ahead in the first round"
     }
+   ],
+   "search": [
+    "PolyStrata catalog: dflash2",
+    "Hugging Face search for mtp: nothing"
    ]
   }
  },
  "hardware": {
   "gpu": "NVIDIA GeForce RTX 3060, 12288 MiB",
   "run": {
-   "peak_vram_mib": 11534,
-   "ram_used_mib": 35672
+   "peak_vram_mib": 11553,
+   "ram_used_mib": 44490
   }
  },
- "engine_info": {
-  "expert_slots": "1795",
-  "experts_total": "3072"
+ "tune": {
+  "drafter": {
+   "rounds": 1,
+   "noise": null,
+   "needed_ratio": 1.03,
+   "current": {
+    "score": 45.0,
+    "scores": [
+     45.0
+    ]
+   },
+   "candidates": {
+    "dflash2": {
+     "keys": {
+      "drafter": "dflash2",
+      "lookup": "0"
+     },
+     "score": 43.9,
+     "ratio": 0.976,
+     "ratios": [
+      0.976
+     ],
+     "per_prompt": {
+      "code": 1.187,
+      "prose": 0.99,
+      "agent": 0.923,
+      "quote": 0.923,
+      "edit": 0.884
+     },
+     "dropped": "not ahead in the first round"
+    },
+    "dspark": {
+     "keys": {
+      "drafter": "dspark",
+      "lookup": "0"
+     },
+     "score": 43.7,
+     "ratio": 0.972,
+     "ratios": [
+      0.972
+     ],
+     "per_prompt": {
+      "code": 1.045,
+      "prose": 0.853,
+      "agent": 0.828,
+      "quote": 0.99,
+      "edit": 1.188
+     },
+     "dropped": "not ahead in the first round"
+    }
+   },
+   "picked": "current"
+  },
+  "lookup": {
+   "rounds": 3,
+   "noise": 0.018,
+   "needed_ratio": 1.036,
+   "current": {
+    "score": 45.2,
+    "scores": [
+     45.2,
+     44.8,
+     45.7
+    ]
+   },
+   "candidates": {
+    "lookup=3": {
+     "keys": {
+      "lookup": "3"
+     },
+     "score": 45.1,
+     "ratio": 1.002,
+     "ratios": [
+      1.002,
+      1.004,
+      0.988
+     ],
+     "per_prompt": {
+      "code": 1.002,
+      "prose": 0.996,
+      "agent": 1.0,
+      "quote": 0.993,
+      "edit": 1.021
+     },
+     "taken": false
+    }
+   },
+   "picked": "current"
+  },
+  "threads": {
+   "rounds": 3,
+   "noise": 0.005,
+   "needed_ratio": 1.03,
+   "current": {
+    "score": 45.5,
+    "scores": [
+     45.5,
+     45.5,
+     45.3
+    ]
+   },
+   "candidates": {
+    "threads=14": {
+     "keys": {
+      "threads": "14"
+     },
+     "score": 47.7,
+     "ratio": 1.049,
+     "ratios": [
+      1.049,
+      1.048,
+      1.059
+     ],
+     "per_prompt": {
+      "code": 1.053,
+      "prose": 1.056,
+      "agent": 1.04,
+      "quote": 1.067,
+      "edit": 1.045
+     },
+     "taken": false
+    },
+    "threads=19": {
+     "keys": {
+      "threads": "19"
+     },
+     "score": 48.8,
+     "ratio": 1.071,
+     "ratios": [
+      1.069,
+      1.071,
+      1.082
+     ],
+     "per_prompt": {
+      "code": 1.074,
+      "prose": 1.062,
+      "agent": 1.066,
+      "quote": 1.091,
+      "edit": 1.062
+     },
+     "taken": true
+    }
+   },
+   "picked": "threads=19"
+  },
+  "prompt-batch": {
+   "rounds": 1,
+   "noise": null,
+   "needed_ratio": 1.03,
+   "current": {
+    "score": 607.3,
+    "scores": [
+     607.3
+    ]
+   },
+   "candidates": {
+    "1024": {
+     "keys": {
+      "prompt-batch": "1024"
+     },
+     "score": 541.2,
+     "ratio": 0.891,
+     "ratios": [
+      0.891
+     ],
+     "per_prompt": {
+      "prefill": 0.891,
+      "decode": 1.028
+     },
+     "dropped": "not ahead in the first round"
+    },
+    "4096": {
+     "keys": {
+      "prompt-batch": "4096"
+     },
+     "score": 605.2,
+     "ratio": 0.996,
+     "ratios": [
+      0.996
+     ],
+     "per_prompt": {
+      "prefill": 0.996,
+      "decode": 1.007
+     },
+     "dropped": "not ahead in the first round"
+    },
+    "8192": {
+     "keys": {
+      "prompt-batch": "8192"
+     },
+     "dropped": "<HTTPError 503: 'Service Unavailable'> engine log: serve.server_parts.engines.EngineDied: the engine exited before it was ready (see /var/lib/poly-strata/inkling-2-mini-q4-128k-strata-think.engine.log) | [router] inkling-2-mini-q4-128k-strata-think: engine exited with 1"
+    }
+   },
+   "picked": "current"
+  },
+  "full-context": [
+   {
+    "ok": true,
+    "ctx": 131072,
+    "prompt_batch": 2048,
+    "prompt_tokens": 129974,
+    "reply_tokens": 800,
+    "prefill": 580.6,
+    "decode": 26.2,
+    "fill": 0.998,
+    "short_reply": false,
+    "changed": {}
+   }
+  ],
+  "expert-profile": {
+   "rounds": 3,
+   "noise": 0.013,
+   "needed_ratio": 1.03,
+   "current": {
+    "score": 52.9,
+    "scores": [
+     52.5,
+     53.2,
+     52.9
+    ]
+   },
+   "candidates": {
+    "on": {
+     "keys": {
+      "expert-profile": "on"
+     },
+     "score": 52.9,
+     "ratio": 0.998,
+     "ratios": [
+      1.008,
+      0.996,
+      0.998
+     ],
+     "per_prompt": {
+      "heldout": 0.998
+     },
+     "taken": false
+    }
+   },
+   "picked": "current"
+  },
+  "optional": {
+   "--attn-requant q5_k --loop-bf16 --tail-skip 4": {
+    "keys": {
+     "engine-args": "--lookup 0 --defer-rank -1 --route-top 0 --conversation-cache-mib 0 --attn-requant q5_k --loop-bf16 --tail-skip 4"
+    },
+    "score": 55.9,
+    "ratio": 1.148,
+    "ratios": [
+     1.148,
+     1.141,
+     1.159
+    ],
+    "per_prompt": {
+     "code": 1.153,
+     "prose": 1.129,
+     "agent": 1.142,
+     "quote": 1.147,
+     "edit": 1.155
+    },
+    "taken": true,
+    "noise": 0.012
+   }
+  }
  },
  "discover": {
-  "mode": "prompt-batch sweep",
+  "mode": "alternating rounds",
   "pick": 2048,
-  "pick_rule": "highest prefill that passes the gates; climb stops at a prefill gain under 3%",
-  "best_prefill": 597.15,
-  "output_hash_differs_at": [
-   2048,
-   4096
-  ],
+  "pick_rule": "a change must beat the current value by more than 3% and twice its spread",
+  "best_prefill": 607.3,
+  "full_context": {
+   "ok": true,
+   "ctx": 131072,
+   "prompt_batch": 2048,
+   "prompt_tokens": 129974,
+   "reply_tokens": 800,
+   "prefill": 580.6,
+   "decode": 26.2,
+   "fill": 0.998,
+   "short_reply": false,
+   "changed": {}
+  },
   "ladder": [
    {
     "batch": 1024,
     "status": "PASS",
-    "prefill": 535.2,
-    "decode": 38.0,
-    "load_s": 52.9,
-    "fixed_hash": "a044670f0f9f",
-    "reason": null
+    "prefill": 541.2,
+    "decode": 47.3,
+    "load_s": 16.9,
+    "reason": "not ahead in the first round"
    },
    {
     "batch": 2048,
     "status": "PASS",
-    "prefill": 597.15,
-    "decode": 38.1,
-    "load_s": 50.8,
-    "fixed_hash": "c304e2c61ae3",
-    "reason": "ok"
+    "prefill": 607.3,
+    "decode": 46.0,
+    "load_s": 16.5,
+    "reason": null
    },
    {
     "batch": 4096,
     "status": "PASS",
-    "prefill": 571.25,
-    "decode": 36.6,
-    "load_s": 103.7,
-    "fixed_hash": "b2f10c030f93",
-    "reason": "ok"
+    "prefill": 605.2,
+    "decode": 46.3,
+    "load_s": 18.8,
+    "reason": "not ahead in the first round"
+   },
+   {
+    "batch": 8192,
+    "status": "FAIL",
+    "prefill": null,
+    "decode": null,
+    "load_s": null,
+    "reason": "<HTTPError 503: 'Service Unavailable'> engine log: serve.server_parts.engines.EngineDied: the engine exited before it was ready (see /var/lib/poly-strata/inkling-2-mini-q4-128k-strata-think.engine.log) | [router] inkling-2-mini-q4-128k-strata-think: engine exited with 1"
    }
   ]
- }
+ },
+ "request": {
+  "prefill_prompt_tokens": 94259,
+  "decode_prompt_tokens": 109,
+  "max_tokens": 4000,
+  "completion_tokens": 3880,
+  "total_tokens": 3989,
+  "cache_n": 0,
+  "prefill_cache_n": 12,
+  "predicted_n": 3880,
+  "finish_reason": "stop",
+  "truncated": false,
+  "degeneracy": 0.0
+ },
+ "speed_method": "bench.sh standard"
 }
