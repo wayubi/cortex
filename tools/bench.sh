@@ -394,7 +394,7 @@ print('  section restored')
 # loads a 903 MB projector the head never had), override-tensor, cache types,
 # draft KV types, unknown keys — splits the entry into its own family. Values
 # fall back to [*] (a section may omit ctx-size), with ; comments stripped.
-FAMILY_FREE="temp top-p top-k min-p presence-penalty repeat-penalty frequency-penalty seed reasoning reasoning-format reasoning-budget chat-template chat-template-file chat-template-kwargs jinja alias batch-size ubatch-size spec-type spec-draft-n-max spec-draft-p-min"
+FAMILY_FREE="temp top-p top-k min-p presence-penalty repeat-penalty frequency-penalty seed reasoning reasoning-effort reasoning-format reasoning-budget chat-template chat-template-file chat-template-kwargs jinja alias batch-size ubatch-size spec-type spec-draft-n-max spec-draft-p-min"
 
 # family_scan MODEL head|members — the head (first matching section), or every
 # member one per line in models.ini order (head first). A section without hf
