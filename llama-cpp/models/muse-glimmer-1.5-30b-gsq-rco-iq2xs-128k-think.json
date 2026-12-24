@@ -1,0 +1,178 @@
+{
+  "model": "muse-glimmer-1.5-30b-gsq-rco-iq2xs-128k-think",
+  "ctx": 131072,
+  "batch": 512,
+  "ubatch": 512,
+  "placement": "GPU",
+  "bench_date": "2026-12-24T11:27:15.444673",
+  "bench_method": "bench_model.sh v2",
+  "backend": "llama-cpp",
+  "config": {
+    "temp": "1.0",
+    "top_k": "64",
+    "top_p": "0.95",
+    "min_p": "0.00",
+    "repeat_penalty": "1.0",
+    "threads": "20",
+    "threads_batch": "20",
+    "cache_type_k": "q4_0",
+    "cache_type_v": "q4_0",
+    "ngl": "-1",
+    "hf": "ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF:IQ2_XS",
+    "quant": "IQ2_XS",
+    "reasoning": "on",
+    "ctx": "131072",
+    "batch": "512"
+  },
+  "bench": {
+    "max_tokens": 4000,
+    "prefill_prompt_tokens": 98304,
+    "decode_prompt_tokens": 241,
+    "model_file_size_gb": 1.75,
+    "build_info": "llama-cpp 1.1.0-dev (build 1, commit 74e7f44)",
+    "wall_time_s": 96
+  },
+  "speed": {
+    "prefill_t_s": 486.66,
+    "prefill_ms": 145434.61,
+    "prefill_ms_per_tok": 2.0548,
+    "decode_t_s": 38.9,
+    "decode_ms": 102827.8,
+    "decode_ms_per_tok": 25.7069
+  },
+  "request": {
+    "prefill_prompt_tokens": 71316,
+    "decode_prompt_tokens": 241,
+    "max_tokens": 4000,
+    "completion_tokens": 4000,
+    "total_tokens": 4241,
+    "cached_tokens": 145,
+    "cache_n": 145,
+    "predicted_n": 4000,
+    "finish_reason": "length",
+    "truncated": true,
+    "degeneracy": 0
+  },
+  "mtp": {
+    "acceptance": 0.26035,
+    "draft_accepted": 3182,
+    "draft_generated": 12222,
+    "draft_mean_len": 4.89,
+    "n_max_loaded": 15,
+    "p_min_loaded": 0.0,
+    "tuning_status": "not_mtp",
+    "tuning_reason": null,
+    "tuned_n_max": null,
+    "tuned_p_min": null,
+    "placement_baseline": null,
+    "tuning_samples": [],
+    "tuning_written_at": "2026-12-24T10:58:53.603063",
+    "ab": null,
+    "configured_n_max": 15,
+    "configured_p_min": 0.0,
+    "drafter": "dflash"
+  },
+  "discover": {
+    "mode": "GPU",
+    "refine_mode": "64",
+    "confirm": "passed",
+    "ladder": [
+      {
+        "batch": 256,
+        "status": "PASS",
+        "prefill": 520.05
+      },
+      {
+        "batch": 512,
+        "status": "PASS",
+        "prefill": 544.51
+      },
+      {
+        "batch": 1024,
+        "status": "OOM",
+        "prefill": null
+      },
+      {
+        "batch": 704,
+        "status": "FAIL",
+        "prefill": null
+      },
+      {
+        "batch": 384,
+        "status": "REFINE",
+        "prefill": 543.96
+      },
+      {
+        "batch": 448,
+        "status": "REFINE",
+        "prefill": 528.81
+      },
+      {
+        "batch": 576,
+        "status": "REFINE",
+        "prefill": 508.56
+      }
+    ],
+    "best_prefill": 544.51,
+    "pick": 512,
+    "pick_rule": "best measured PASS point (incl. 0.03-aware refinement); TOL=0; clamped to the decode ceiling in CPU and GPU mode (decode_clamp)",
+    "refine_points": [
+      384,
+      448,
+      576
+    ],
+    "ceiling_coarse": "512 PASS / 1024 OOM",
+    "ladder_break": "1",
+    "decode_clamp": null,
+    "written_at": "2026-12-24T11:22:48.857797"
+  },
+  "hardware": {
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 3060",
+      "driver_version": "610.57.04",
+      "memory_total_mib": 12288,
+      "power_limit_w": 170.0,
+      "clocks_max_sm_mhz": 2130,
+      "clocks_max_mem_mhz": 7501,
+      "compute_cap": "8.6",
+      "count": 1
+    },
+    "cpu": {
+      "model": "Intel(R) Xeon(R) CPU E5-2697 v3 @ 2.60GHz",
+      "sockets": 1,
+      "cores": 14,
+      "threads": 28,
+      "max_mhz": "3600.0000",
+      "min_mhz": "1200.0000"
+    },
+    "ram_total_mib": 128644,
+    "kernel": "7.1.8-arch1-3",
+    "arch": "x86_64",
+    "run": {
+      "avg_cpu_pct": 98.5,
+      "avg_gpu_util_pct": 95.8,
+      "avg_gpu_mem_util_pct": 60.8,
+      "cpu_stddev_pct": 2.1,
+      "peak_vram_mib": 11662,
+      "peak_power_w": 169.86,
+      "peak_temp_c": 65,
+      "peak_clocks_sm_mhz": 1935,
+      "peak_clocks_mem_mhz": 7301,
+      "final_vram_mib": 11662,
+      "final_temp_c": 60,
+      "final_power_w": 50.28,
+      "ram_used_mib": 27323,
+      "rss_mib": 4310,
+      "sample_count": 39
+    }
+  },
+  "propagated": true,
+  "propagated_from": "muse-glimmer-1.5-30b-gsq-rco-iq2xs-128k",
+  "propagated_date": "2026-12-24T12:00:50.384115",
+  "decode_measured_separately": {
+    "reasoning": "on",
+    "parent": "muse-glimmer-1.5-30b-gsq-rco-iq2xs-128k",
+    "at": "2026-12-24T12:02:59.325879",
+    "note": "decode_t_s, decode_ms, decode_ms_per_tok and the decode request fields were measured on this entry; everything else comes from the parent"
+  }
+}
