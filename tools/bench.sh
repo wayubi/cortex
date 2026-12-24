@@ -42,11 +42,13 @@
 # (discover is the default).
 #
 # Full suite order per model (fixed): mtpcheck -> bisect -> mtp -> bench.
-# mtpcheck empirically determines MTP capability and sets/clears spec-type in
-# models.ini BEFORE the bisect, so the bisect runs against the true MTP state.
-# mtp ends with an A/B: decode with the tuned MTP config vs MTP off on the same
-# entry; MTP is kept only when it is faster (supporting MTP != gaining from it).
-# Names are not touched by MTP decisions; MTP is on only when spec-type=draft-mtp.
+# mtpcheck empirically determines the drafter (MTP when spec-type is unset; an
+# existing draft-* such as draft-dflash is kept) and sets/clears spec-type in
+# models.ini BEFORE the bisect, so the bisect runs against the true state.
+# mtp ends with an A/B: decode with the tuned drafter config vs drafter off on
+# the same entry; it is kept only when faster (supporting != gaining from it).
+# Names are not touched by drafter decisions; a drafter is on only when
+# spec-type=draft-*.
 # Failures are logged and skipped; a verdict table is printed at the end.
 #
 # Reads/writes the backend's models.ini. Logs to logs/bench_<timestamp>.log.
@@ -118,7 +120,7 @@ backend_of() {
 }
 use_backend llama-cpp
 # smpbo and nbytes_shared added in commit 18415cf — grep pattern for server crash/error markers
-OMG_GREP="cudaMalloc failed|failed to allocate compute pp buffers|terminate called after throwing|failed to create MTP context|exiting due to model loading error|CUDA error|cuMemCreate|GGML_ASSERT|ggml_abort|exited with status 1|nbytes_shared|smpbo"
+OMG_GREP="cudaMalloc failed|failed to allocate compute pp buffers|terminate called after throwing|failed to create MTP context|exiting due to model loading error|CUDA error|cuMemCreate|GGML_ASSERT|ggml_abort|exited with status 1|nbytes_shared|smpbo|vector::_M_range_check|failed to load draft model"
 POLL_MIN_SAMPLES=3
 POLL_MAX_SAMPLES=80
 MAX_BATCH=16384          # batch search cap: never probe above min(ctx, MAX_BATCH)
@@ -182,7 +184,7 @@ for s in sections[1:]:
     out.append({
         'name': name,
         'batch': bool(re.search(r'^\s*batch-size\s*=', s, re.M)),
-        'mtp': 'draft-mtp' in s,
+        'mtp': bool(re.search(r'^\s*spec-type\s*=.*draft-', s, re.M)),
     })
 print(json.dumps(out))
 " | python3 -c "
@@ -2155,8 +2157,9 @@ ensure_model_cached() {
 # the mmproj of an entry that loads one, a file updated upstream -- is downloaded too.
 # Fast path (tools/hf_fetch.sh): resolve the entry's files from the repo's file
 # list -- the weights (`hf-file`, else the quant tag; split parts included), an
-# `mtp-*.gguf` drafter if the repo ships one, and the mmproj when the section
-# loads one (`no-mmproj = false`) -- and download them with the `hf` client,
+# `mtp-*.gguf` or `dflash-*.gguf` drafter if the repo ships one, and the mmproj
+# when the section loads one (`no-mmproj = false`) -- and download them with
+# the `hf` client,
 # pinned to the commit already cached. Ctrl+C is safe (no ini edit, no restart,
 # no load) and a rerun resumes. Returns 2 when the files cannot be resolved
 # (no tag, HF unreachable), so fetch_model falls back to the online load.
@@ -2187,7 +2190,7 @@ except Exception:
 size = {t["path"]: t.get("size", 0) for t in tree if t.get("type") == "file"}
 # the repo root, plus a top-level folder named for the quant (Unsloth's larger repos keep a quant's shards there)
 root = [p for p in size if p.endswith(".gguf") and ("/" not in p or (quant and p.split("/")[0].lower() == quant.lower()))]
-aux = lambda p: p.lower().startswith(("mmproj", "mtp-", "dspark"))
+aux = lambda p: p.lower().startswith(("mmproj", "mtp-", "dflash", "dspark"))
 if hf_file:
     # A `.gguf` hf-file may be the local link to a `<name>.gguf_file` the repo
     # ships under a non-.gguf name (Unsloth's Mainline_Support/): fetch that.
@@ -2202,7 +2205,8 @@ elif quant:
 else:
     sys.exit(2)
 mtp = sorted((p for p in root if p.lower().startswith("mtp-")), key=size.get)
-want += mtp[:1]
+dflash = sorted((p for p in root if p.lower().startswith("dflash")), key=size.get)
+want += mtp[:1] + dflash[:1]
 for s in filter(None, (x.strip() for x in shard.split(","))):
     rel = s.split("/snapshots/", 1)[1].split("/", 1)[1] if "/snapshots/" in s else s
     if rel not in size: sys.exit(2)
@@ -2411,16 +2415,27 @@ detect_mtp() {
   log ""; log "=== MTP DETECTION: $MODEL ==="
   local SNAP=/tmp/mtp_section_${MODEL}.snap
   read_section > "$SNAP"
-  log "  Applying MTP config (spec-type=draft-mtp)..."
-  set_key spec-type draft-mtp
-  # only set draft params if absent — preserve prior winning values on resume
+  # Keep an existing draft-* spec-type (e.g. draft-dflash); only add draft-mtp
+  # when the entry has no drafter configured.
+  local SPEC_KIND; SPEC_KIND=$(drafter_kind)
+  if [ -n "$SPEC_KIND" ]; then
+    log "  Drafter already configured ($(read_ini_val spec-type)) — kept"
+  else
+    log "  Applying MTP config (spec-type=draft-mtp)..."
+    set_key spec-type draft-mtp
+  fi
+  # only set draft params if absent — preserve prior winning values on resume.
+  # MTP: n_max 2, p_min 0.7 (tuned values). External drafters (DFlash): the
+  # model card recommends n_max 15 and the engine default p_min 0.0.
+  local DEF_NMAX=2 DEF_PMIN=0.7
+  case "$SPEC_KIND" in dflash*|dspark) DEF_NMAX=15; DEF_PMIN=0.0 ;; esac
   if ! grep -q "spec-draft-n-max" "$SNAP"; then
-    log "    (adding spec-draft-n-max=2)"
-    set_key spec-draft-n-max 2
+    log "    (adding spec-draft-n-max=$DEF_NMAX)"
+    set_key spec-draft-n-max "$DEF_NMAX"
   fi
   if ! grep -q "spec-draft-p-min" "$SNAP"; then
-    log "    (adding spec-draft-p-min=0.7)"
-    set_key spec-draft-p-min 0.7
+    log "    (adding spec-draft-p-min=$DEF_PMIN)"
+    set_key spec-draft-p-min "$DEF_PMIN"
   fi
 
   local CUR_BATCH
@@ -2512,7 +2527,7 @@ open(os.environ['MTP_STAT'],'w').write(json.dumps({'status':'stall','reason':'mo
 
     if [ "$MTP_ENGAGED" -eq 0 ]; then
       log "  ✗ NOT MTP-SUPPORTED: model loaded but MTP did not engage"
-      log "    no MTP engagement in load log (--spec-type draft-mtp / draft model / n_layer_nextn)"
+      log "    no draft engagement in load log (--spec-type / draft model / n_layer_nextn)"
       log "  Restoring original config..."
       restore_section "$SNAP"
       log "  Exiting."
@@ -2778,6 +2793,7 @@ mtp_write_status() {
   MTP_AB_DEC="${MTP_AB_DECISION:-}" MTP_AB_ONV="${MTP_AB_ON:-}" MTP_AB_OFFV="${MTP_AB_OFF:-}" \
   MTP_AB_SPD="${MTP_AB_SPEEDUP:-}" MTP_AB_TIEV="$MTP_AB_TIE" MTP_AB_TSVF="/tmp/mtp_ab_${MODEL}.tsv" \
   MTP_AB_RND="${MTP_AB_ROUNDS:-}" MTP_AB_SRC="${MTP_AB_ON_SOURCE:-}" MTP_AB_CLR="$MTP_AB_CLEAR" \
+  MTP_AB_KIND="${MTP_AB_KIND:-}" \
   MTP_SAMP="$(mtp_sample_file)" MTP_SF="$SF" python3 -c '
 import json, os, datetime
 samples = []
@@ -2831,6 +2847,7 @@ if os.environ.get("MTP_AB_DEC"):
                                "source": p[6] if len(p) > 6 else "ab"})
     out["ab"] = {
         "decision": os.environ["MTP_AB_DEC"],
+        "drafter": os.environ.get("MTP_AB_KIND") or None,
         "on_tps": fnum(os.environ.get("MTP_AB_ONV")),
         "off_tps": fnum(os.environ.get("MTP_AB_OFFV")),
         "speedup": fnum(os.environ.get("MTP_AB_SPD")),
@@ -2871,6 +2888,14 @@ sec = m.group(1) if m else ''
 v = re.search(r'^\s*'+re.escape('$1')+r'\s*=\s*(\S+)', sec, re.MULTILINE)
 print(v.group(1) if v else '')
 "
+}
+
+# Drafter kind from the section's spec-type (draft-mtp -> mtp, draft-dflash -> dflash).
+drafter_kind() {
+  local SPEC K
+  SPEC=$(read_ini_val spec-type)
+  K=$(grep -oE 'draft-[a-z0-9]+' <<< "$SPEC" | head -1)
+  echo "${K#draft-}"
 }
 
 # ── SUBCOMMAND: residency ───────────────────────────────────
@@ -3555,8 +3580,8 @@ else:
 # Phase 3: final confirm (strict degeneracy gate).
 # Total: 4 + 5 + 1 = 10 runs (~12-15 min).
 cmd_mtp_thorough() {
-  if ! grep -q "spec-type.*draft-mtp" <(read_section); then
-    echo "  ERROR: $MODEL has no spec-type=draft-mtp — run 'bench.sh mtpcheck $MODEL' first"
+  if ! grep -q "spec-type.*draft-" <(read_section); then
+    echo "  ERROR: $MODEL has no spec-type=draft-* — run 'bench.sh mtpcheck $MODEL' first"
     exit 1
   fi
   local CTX=$(read_ctx)
@@ -3871,8 +3896,12 @@ cmd_mtp_discover() {
   fi
 
   # ── Phase 1: n_max ladder at p_ref ──
-  # S = sorted dedup{2, 4, cur}; n_max bounded to [2,6].
-  local S="2 4"
+  # S = sorted dedup{2, 4, cur}; n_max bounded to [2,6] for MTP (a single
+  # in-model draft head), [2,16] for external drafters (DFlash recommends 15).
+  local NMAX_HI=6 S="2 4"
+  case "$(drafter_kind)" in
+    dflash*|dspark) NMAX_HI=16; S="2 4 8 15" ;;
+  esac
   case "$CUR" in 2|4) : ;; *) S="$S $CUR" ;; esac
   S=$(printf '%s\n' $S | sort -n -u | tr '\n' ' ')
   log ""; log "=== PHASE 1: n_max LADDER $S at p_min=$P_REF ==="
@@ -3959,7 +3988,7 @@ cmd_mtp_discover() {
   measured_n() { printf '%s\n' $MEAS | grep -qx "$1"; }
   local NX
   NX=$((B + 1))
-  if [ "$NX" -le 6 ] && ! measured_n "$NX"; then run_ph1 "$NX"; MEAS="$MEAS $NX"; fi
+  if [ "$NX" -le "$NMAX_HI" ] && ! measured_n "$NX"; then run_ph1 "$NX"; MEAS="$MEAS $NX"; fi
   NX=$((B - 1))
   if [ "$NX" -ge 2 ] && ! measured_n "$NX"; then run_ph1 "$NX"; MEAS="$MEAS $NX"; fi
 
@@ -4001,6 +4030,9 @@ print(rank[0] if rank else '')
   REF=$(mtp_mean_for "$WIN_NMAX" "$P_REF")
   [ -z "$REF" ] && { log "  No valid 0.7 reference at n_max=$WIN_NMAX — should not happen"; mtp_die "no valid 0.7 reference at n_max=$WIN_NMAX"; }
   local PP="0.5 0.9"
+  case "$(drafter_kind)" in
+    dflash*|dspark) PP="0.0 $PP" ;;
+  esac
   case "${ORIG_PMIN:-0.7}" in 0.5|0.9|0.7|"") : ;; *) PP="$PP $ORIG_PMIN" ;; esac
   log ""; log "=== PHASE 2: p_min at n_max=$WIN_NMAX (ref p=0.7 = ${REF} t/s) ==="
   local WIN_PMIN="$P_REF" WIN_CAND="" WIN_CAND_TP=""
@@ -4141,6 +4173,7 @@ mtp_ab_decide() {
   local NMAX PMIN
   NMAX=$(read_ini_val spec-draft-n-max)
   PMIN=$(read_ini_val spec-draft-p-min)
+  MTP_AB_KIND=$(drafter_kind)
   MTP_AB_SNAP=/tmp/mtp_ab_on_${MODEL}.snap
   read_section > "$MTP_AB_SNAP"
   : > "$(mtp_ab_tsv)"
@@ -4235,7 +4268,8 @@ for ln in open(sys.argv[1]):
 # (spec-* removed, status written), 1 = keep MTP and tune.
 mtp_early_ab() {
   [ "$EARLY_AB" -eq 1 ] || return 1
-  grep -q "spec-type.*draft-mtp" <(read_section) || return 1
+  grep -q "spec-type.*draft-" <(read_section) || return 1
+  MTP_AB_KIND=$(drafter_kind)
   local ORIG=/tmp/mtp_early_orig_${MODEL}.snap
   read_section > "$ORIG"
   [ -n "$(read_batch)" ] || set_batch 256 >/dev/null
@@ -4330,8 +4364,8 @@ mtp_off_rebisect() {
 # exhaustive tuner (cmd_mtp_thorough). BENCH_DISCOVER=1 is a deprecated alias for
 # discover (kept for backward compatibility with the Step-C/D env).
 cmd_mtp() {
-  if ! grep -q "spec-type.*draft-mtp" <(read_section); then
-    echo "  ERROR: $MODEL has no spec-type=draft-mtp — run 'bench.sh mtpcheck $MODEL' first"
+  if ! grep -q "spec-type.*draft-" <(read_section); then
+    echo "  ERROR: $MODEL has no spec-type=draft-* — run 'bench.sh mtpcheck $MODEL' first"
     exit 1
   fi
   local RC=0
@@ -4349,8 +4383,8 @@ cmd_mtp() {
 # For entries benched before the A/B existed: no mtpcheck, bisect or n_max/p_min
 # re-tune — the ini's tuned values are the MTP side. Run in a subshell.
 cmd_mtpab() {
-  if ! grep -q "spec-type.*draft-mtp" <(read_section); then
-    echo "  ERROR: $MODEL has no spec-type=draft-mtp (not MTP, or MTP already off)"
+  if ! grep -q "spec-type.*draft-" <(read_section); then
+    echo "  ERROR: $MODEL has no spec-type=draft-* (no drafter, or drafter already off)"
     exit 1
   fi
   SERVED_GRACE=$(served_grace "$(read_ctx)")
@@ -5302,7 +5336,7 @@ cmd_bisect_discover() {
   # the compute buffer, which grows with batch, and moves layers to CPU with no
   # OOM. Saturation, long-decode and the OOM gates are unchanged.
   local SIMPLE_NONMTP=0
-  if ! grep -q "spec-type.*draft-mtp" <(read_section) \
+  if ! grep -q "spec-type.*draft-" <(read_section) \
      && ! grep -q "override-tensor" <(read_section); then
     SIMPLE_NONMTP=1
   fi
@@ -6098,6 +6132,8 @@ spec_type = kv(sec, 'spec-type')
 n_max = kv(sec, 'spec-draft-n-max')
 p_min = kv(sec, 'spec-draft-p-min')
 hf = kv(sec, 'hf')
+_dk = re.search(r'draft-([a-z0-9]+)', spec_type or '')
+_drafter = 'in-model' if spec_type and 'draft-mtp' in spec_type else (_dk.group(1) if _dk else 'none')
 print(json.dumps({
     'config': {
         'temp': kv(sec, 'temp', kv(star, 'temp')),
@@ -6120,7 +6156,7 @@ print(json.dumps({
         'is_mtp': bool(spec_type) and 'draft-mtp' in spec_type,
         'n_max': int(n_max) if n_max and n_max.isdigit() else None,
         'p_min': float(p_min) if p_min else None,
-        'drafter': 'in-model' if spec_type and 'draft-mtp' in spec_type else 'none',
+        'drafter': _drafter,
     },
 }))
 ")
@@ -6420,7 +6456,7 @@ print(json.dumps(out))
   MTP=$(python3 -c "
 import json, re
 meta = json.loads('''$META''')
-if not meta['mtp']['is_mtp']:
+if not meta['mtp'].get('drafter') or meta['mtp']['drafter'] == 'none':
     print(json.dumps({
         'acceptance': None, 'draft_accepted': None, 'draft_generated': None,
         'draft_mean_len': None, 'n_max_loaded': None, 'p_min_loaded': None,
@@ -7014,7 +7050,7 @@ if [ "$#" -eq 0 ]; then
   echo ""
   echo "  S = stats JSON exists | - = not benched"
   echo "  B = batch-size set | - = needs bisect"
-  echo "  M = MTP model | - = not MTP"
+  echo "  M = drafter configured (MTP / DFlash) | - = none"
   echo ""
   read -r -p "Select models (numbers, ranges like 1,3,5-8, or 'all'): " MODEL_INPUT
   MODEL_IDXS=$(expand_selection "$MODEL_INPUT" "$N_MODELS")
@@ -7201,7 +7237,7 @@ case "$CMD" in
         echo "  $m: STALL (download failed — skipping)"; continue
       fi
       if ( cmd_mtpcheck ); then
-        echo "  $m: MTP-capable (spec-type=draft-mtp set)"
+        echo "  $m: drafter-capable (spec-type=$(read_ini_val spec-type) set)"
       else
         echo "  $m: NOT MTP (config restored)"
       fi

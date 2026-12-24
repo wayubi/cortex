@@ -28,6 +28,12 @@ def kv(sec, key, default=None):
     m = re.search(r'^\s*' + re.escape(key) + r'\s*=\s*(\S+)', sec, re.MULTILINE)
     return m.group(1) if m else default
 
+def drafter_of(sec):
+    st = kv(sec, 'spec-type', '') or ''
+    if 'draft-mtp' in st: return 'in-model'
+    m = re.search(r'draft-([a-z0-9]+)', st)
+    return m.group(1) if m else 'none'
+
 def load_ini(backend):
     p = os.path.join(root, backend, 'models.ini')
     if not os.path.exists(p):
@@ -113,7 +119,7 @@ for backend in backends:
             'n_max': kv(sec, 'spec-draft-n-max'),
             'p_min': kv(sec, 'spec-draft-p-min'),
             'reasoning': kv(sec, 'reasoning', 'off'),
-            'drafter': 'in-model' if 'draft-mtp' in sec else 'none',
+            'drafter': drafter_of(sec),
         }
         b = {
             'ctx': meta['ctx'], 'batch': meta['batch'],
@@ -154,10 +160,10 @@ lines.append("| model | Section header name from models.ini |")
 lines.append("| backend | llama-cpp (upstream llama.cpp) / prism-llama-cpp (PrismML fork) / raon-llama-cpp (KRAFTON fork for Raon) / inkling-llama-cpp (Unsloth build for Inkling 2) / poly-strata (PolyStrata engine, `batch` is its prompt-batch) |")
 lines.append("| ctx | Context window size |")
 lines.append("| batch | batch-size |")
-lines.append("| n_max | spec-draft-n-max (MTP models only) |")
-lines.append("| p_min | spec-draft-p-min (MTP models only) |")
-lines.append("| drafter | in-model / Q4_0 root / none; poly-strata: mtp / dflash2 / dspark / none |")
-lines.append("| mtp_a/b | MTP A/B: decision and MTP-on ÷ MTP-off decode ratio, measured on the same entry (— = not run) |")
+lines.append("| n_max | spec-draft-n-max (drafter entries) |")
+lines.append("| p_min | spec-draft-p-min (drafter entries) |")
+lines.append("| drafter | in-model (MTP) / dflash / dflash2 / dspark / eagle3 / Q4_0 root / none; poly-strata: mtp / dflash2 / dspark / none |")
+lines.append("| mtp_a/b | drafter A/B: decision and drafter-on ÷ drafter-off decode ratio, measured on the same entry (— = not run) |")
 lines.append("| reasoning | off / on / low / medium / high |")
 lines.append("| decode_t/s | Decode speed (tokens per second) |")
 lines.append("| prefill_t/s | Prefill speed (tokens per second) |")
