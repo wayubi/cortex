@@ -22,7 +22,8 @@ the tokenizer from the GGUF (PolyStrata's `strata_tokenizer.py`), starts the ser
   missing sibling shard 2 when `--ple-gguf` supplies the PLE table. `bench.sh fetch` downloads that file too
   (`tools/bench.sh` reads both `shard` and `ple-gguf`); `poly-strata/drafters.json` maps the GSQ-RCO repo to DFlash2.
   Measured 2026-12-24 (records in `poly-strata/models/`), DFlash2 picked for both GSQ-RCO entries: standard decode 89
-  tok/s without thinking and 98 with it (the UD-Q4_K_XL thinking entry: 75), prefill 2117-2124 tok/s (2167).
+  tok/s and prefill 2117 tok/s without thinking; a separate run with thinking measured 98 and 2124 (the UD-Q4_K_XL
+  thinking entry: 75 and 2167). The `-think` record is inherited from the non-thinking one.
 - **A PLE table that is not in the page cache slows decode** (GSQ-RCO, no drafter: 34-38 tok/s on the first replies
   after evicting it, 80-83 cached). `model-cache` copies the table with the model once
   the model is loaded often enough; read it first (`cat <file> >/dev/null`) before benchmarking.
