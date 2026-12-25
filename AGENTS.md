@@ -200,12 +200,13 @@ copies the files loaded most to `/opt/cortex-models` on NVMe (measured: lfm-2.5-
 disk, 4.1 s from its NVMe copy).
 - **Serving:** the HF cache stores each file as `snapshots/<rev>/<name>.gguf` → `../../blobs/<sha256>`.
   Promoting copies the blob to `/opt/cortex-models/<sha256>` (sha256-checked) and repoints the snapshot
-  link; evicting repoints it back and deletes the copy. **The blob on the model disk is never touched.**
+  link; evicting repoints it back and deletes the copy. A newer `hf` client makes `blobs/<id>` a link into a store
+  shared by all repos (`hub/blobs/<xx>/<sha256>`); both layouts are followed. **The blob on the model disk is never touched.**
   `/opt/cortex-models` is mounted read-only at the same path in every router. Each load starts a new
   `llama-server`, which follows the link then; a loaded model keeps the file it opened.
 - **Choosing:** it polls every router's `/v1/models` every 5 s; a preset turning `loaded` is one load of
   its `hf` file. On the 3rd load within 7 days the file is copied, with its `mtp-*.gguf` drafter and
-  mmproj. Copies stay under 128 GB. **Eviction takes the lowest use score:** each load in the window
+  mmproj and any GGUF the preset names with `--shard`, `--ple` or `--ple-gguf`. Copies stay under 128 GB. **Eviction takes the lowest use score:** each load in the window
   counts `0.5 ** (age / 24 h)`. A model is copied only if it can make room from copies scoring below its
   own, so a one-off pass that loads every model once cannot push out models in daily use.
 - **State:** `/opt/cortex-models/state.json`; on start and hourly it repairs dangling or unknown links,

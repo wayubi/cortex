@@ -213,6 +213,8 @@ class Model:
         a = ["strata-poly", "--hf-repo", p.get("hf", "")]
         if p.get("ctx-size"):
             a += ["--ctx-size", p["ctx-size"]]
+        if p.get("ple-gguf"):   # model-cache reads it from here
+            a += ["--ple-gguf", p["ple-gguf"]]
         return a
 
     def entry(self):

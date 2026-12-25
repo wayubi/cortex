@@ -4,12 +4,17 @@
 Runs as the `model-cache` service (compose.yml). Every POLL seconds it asks
 both llama.cpp routers which presets are loaded; a preset that turned
 `loaded` since the last poll is one load of the files its `--hf-repo` names.
-A file set (the model's GGUF, plus its MTP drafter and, for a preset that
-loads one, its mmproj) loaded LOADS times within DAYS days is copied to DIR
+A file set (the model's GGUF, plus its MTP drafter, for a preset that
+loads one its mmproj, and any GGUF the preset names with --shard, --ple or
+--ple-gguf) loaded LOADS times within DAYS days is copied to DIR
 and served from there by repointing its HF snapshot link:
 
     snapshots/<rev>/<name>.gguf -> DIR/<sha256>        (promoted)
     snapshots/<rev>/<name>.gguf -> ../../blobs/<sha256> (as downloaded)
+
+A newer `hf` client keeps the content in a store shared by all repos, and
+blobs/<id> is itself a link to hub/blobs/<xx>/<sha256>; an evicted file's
+snapshot link points at blobs/<id> again.
 
 The blob on the SSD is never touched, so the SSD keeps a complete copy and
 evicting is only repointing the link and deleting the NVMe file. The router
@@ -77,7 +82,7 @@ def snapshot_dir(repo):
 
 def blob_of(link):
     """The sha256 a snapshot link stands for, whichever copy it points at."""
-    sha = os.path.basename(os.readlink(link))
+    sha = os.path.basename(os.path.realpath(link))
     return sha if SHA_RE.match(sha) else None
 
 
@@ -108,6 +113,20 @@ def resolve_files(hf, with_mmproj):
         return None
     files = main + mtp + (proj if with_mmproj else [])
     return [os.path.relpath(os.path.join(snap, n), HUB) for n in files]
+
+
+def extra_files(hf, args):
+    """Snapshot links of the GGUFs a preset names beside its `hf` model (an n-gram table in a subfolder).
+    Values are paths relative to the snapshot, or absolute; only links in the repo's current snapshot count."""
+    snap = snapshot_dir(hf.partition(":")[0])
+    out = []
+    for flag, value in zip(args, args[1:]):
+        if snap and flag in ("--shard", "--ple", "--ple-gguf"):
+            for v in filter(None, (x.strip() for x in value.split(","))):
+                p = os.path.normpath(os.path.join(snap, v))
+                if p.startswith(snap + os.sep) and os.path.islink(p):
+                    out.append(os.path.relpath(p, HUB))
+    return out
 
 
 # ── state ───────────────────────────────────────────────────
@@ -145,10 +164,21 @@ def point(link_rel, target):
     os.replace(tmp, link)
 
 
+def repo_blob(link_rel, sha):
+    """The entry of the link's own repo that holds `sha`: blobs/<sha>, or the blobs/<id> link into the
+    shared store."""
+    blobs = os.path.join(HUB, link_rel.split("/")[0], "blobs")
+    direct = os.path.join(blobs, sha)
+    if not os.path.exists(direct) and os.path.isdir(blobs):
+        for n in os.listdir(blobs):
+            p = os.path.join(blobs, n)
+            if os.path.islink(p) and os.path.basename(os.path.realpath(p)) == sha:
+                return p
+    return direct
+
+
 def to_blob(link_rel, sha):
-    # snapshots/<rev>/<name> is two levels below the repo folder; a file in a quant folder, three
-    up = "../" * (len(link_rel.split("/")) - 2)
-    point(link_rel, f"{up}blobs/{sha}")
+    point(link_rel, os.path.relpath(repo_blob(link_rel, sha), os.path.dirname(os.path.join(HUB, link_rel))))
 
 
 def to_copy(link_rel, sha):
@@ -229,8 +259,8 @@ def blob_path(sha):
     p = BLOBS.get(sha)
     if p and os.path.exists(p):
         return p
-    for rd in os.listdir(HUB):
-        cand = os.path.join(HUB, rd, "blobs", sha)
+    shared = os.path.join(HUB, "blobs", sha[:2], sha)
+    for cand in [shared] + [os.path.join(HUB, rd, "blobs", sha) for rd in os.listdir(HUB)]:
         if os.path.isfile(cand) and not os.path.islink(cand):
             BLOBS[sha] = cand
             return cand
@@ -263,7 +293,7 @@ def victims_for(state, key, need, now):
 
 def promote(state, key):
     s = state["sets"][key]
-    need = sum(f["size"] for f in s["files"] if not os.path.exists(copy_path(f["sha"])))
+    need = sum(f["size"] for f in s["files"])   # the whole set: it is not counted in used_bytes yet
     if need > CAP:
         log(f"{s['hf']}: {need / 1e9:.1f} GB is larger than the {CAP / 1e9:.0f} GB cap; not copied")
         return
@@ -275,6 +305,7 @@ def promote(state, key):
         return
     for k, sc in victims:
         evict(state, k, f"lowest use score {sc:.2f} < {score(s, now):.2f}, to make room")
+    need = sum(f["size"] for f in s["files"] if not os.path.exists(copy_path(f["sha"])))
     if shutil.disk_usage(DIR).free - need < KEEP_FREE:
         log(f"{s['hf']}: not enough free space on {DIR}; not copied")
         return
@@ -366,6 +397,8 @@ def on_load(state, preset, args):
     if not hf:
         return
     files = resolve_files(hf, with_mmproj="--no-mmproj-auto" not in args)
+    if files:
+        files += [f for f in extra_files(hf, args) if f not in files]
     if not files:
         log(f"load of {preset}: cannot tell which files {hf} uses; not tracked")
         return
@@ -379,11 +412,24 @@ def on_load(state, preset, args):
     key = entries[0]["sha"]
     now = time.time()
     s = state["sets"].setdefault(key, {"hf": hf, "loads": [], "promoted": False})
+    # presets sharing a model can name different files (mmproj, an n-gram table): keep them all
+    old, snap = s.get("files", []), snapshot_dir(hf.partition(":")[0])
+    entries += [f for f in old if f["link"] not in files and os.path.islink(os.path.join(HUB, f["link"]))
+                and os.path.join(HUB, f["link"]).startswith(f"{snap}/")]
     s["files"], s["hf"], s["last"] = entries, hf, now
     s["loads"] = [t for t in s["loads"] if now - t < WINDOW] + [now]
     where = "NVMe" if s["promoted"] else f"SSD, load {len(s['loads'])}/{LOADS}"
     log(f"load: {preset} ({hf}; {where})")
-    if not s["promoted"] and len(s["loads"]) >= LOADS:
+    if s["promoted"]:
+        if any(not os.path.exists(copy_path(f["sha"])) for f in entries):   # a file this set did not have
+            s["promoted"] = False
+            promote(state, key)
+            if not s["promoted"]:   # no room: go on serving what is copied
+                s["files"], s["promoted"] = old, True
+        else:
+            for f in entries:
+                to_copy(f["link"], f["sha"])
+    elif len(s["loads"]) >= LOADS:
         promote(state, key)
 
 

@@ -24,8 +24,8 @@ the tokenizer from the GGUF (PolyStrata's `strata_tokenizer.py`), starts the ser
   Measured 2026-12-24 (records in `poly-strata/models/`), DFlash2 picked for both GSQ-RCO entries: standard decode 89
   tok/s without thinking and 98 with it (the UD-Q4_K_XL thinking entry: 75), prefill 2117-2124 tok/s (2167).
 - **A PLE table that is not in the page cache slows decode** (GSQ-RCO, no drafter: 34-38 tok/s on the first replies
-  after evicting it, 80-83 cached). `model-cache` does not copy files under `ngram/` to NVMe. Read the table first
-  (`cat <file> >/dev/null`) before benchmarking.
+  after evicting it, 80-83 cached). `model-cache` copies the table with the model once
+  the model is loaded often enough; read it first (`cat <file> >/dev/null`) before benchmarking.
 - `reasoning = off` becomes `reasoning_effort: none`. A request's own `reasoning_effort` wins.
 - The server ignores `ignore_eos` and `cache_prompt`; a unique tag at the start of a prompt avoids cache reuse.
 - No `/v1/completions`, `/tokenize` or `/detokenize`.
