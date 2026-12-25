@@ -1,0 +1,479 @@
+{
+ "model": "qwen-4-35b-a3b-gsq-rco-iq3xxs-128k-strata",
+ "ctx": 131072,
+ "batch": 2048,
+ "bench_date": "2026-12-24T17:08:43",
+ "bench_method": "strata_bench.py v2",
+ "backend": "poly-strata",
+ "config": {
+  "temp": "0.7",
+  "top_k": "20",
+  "top_p": "0.8",
+  "min_p": "0.00",
+  "threads": "8",
+  "cache_type_k": "q8_0",
+  "cache_type_v": "q8_0",
+  "hf": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF:IQ3_XXS",
+  "quant": "IQ3_XXS",
+  "reasoning": "off",
+  "ctx": 131072,
+  "batch": 2048,
+  "lookup": "0",
+  "window": "8",
+  "leviathan": "off"
+ },
+ "bench": {
+  "max_tokens": 4000,
+  "prefill_prompt_tokens": 96177,
+  "build_info": "poly-strata bb3381b",
+  "engine_args": "--lookup 0 --tail-skip 0 --defer-rank -1 --route-top 0 --conversation-cache-mib 0",
+  "decode_prompt_tokens": 106
+ },
+ "speed": {
+  "prefill_t_s": 2117.1,
+  "prefill_ms": 45429.0,
+  "prefill_ms_per_tok": 0.472,
+  "decode_t_s": 89.1,
+  "decode_ms": 44884.0,
+  "decode_ms_per_tok": 11.221
+ },
+ "mtp": {
+  "acceptance": 0.664,
+  "drafter": "dflash2",
+  "ab": {
+   "decision": "on",
+   "speedup": 1.693,
+   "candidates": [
+    {
+     "drafter": "none",
+     "ok": true,
+     "rounds": [
+      72.2,
+      79.7,
+      79.3
+     ],
+     "decode_tok_s": 79.3,
+     "acceptance": null,
+     "reason": null
+    },
+    {
+     "drafter": "mtp",
+     "ok": true,
+     "rounds": [
+      111.9,
+      110.9,
+      110.7
+     ],
+     "decode_tok_s": 110.9,
+     "acceptance": 0.858,
+     "reason": null
+    },
+    {
+     "drafter": "dflash2",
+     "ok": true,
+     "rounds": [
+      130.3,
+      132.0,
+      134.2
+     ],
+     "decode_tok_s": 132.0,
+     "acceptance": 0.664,
+     "reason": null
+    }
+   ],
+   "search": [
+    "PolyStrata catalog: dflash2",
+    "Hugging Face search for dspark: nothing"
+   ]
+  }
+ },
+ "hardware": {
+  "gpu": "NVIDIA GeForce RTX 3060, 12288 MiB",
+  "run": {
+   "peak_vram_mib": 11630,
+   "ram_used_mib": 31027
+  }
+ },
+ "tune": {
+  "drafter": {
+   "rounds": 3,
+   "noise": 0.095,
+   "needed_ratio": 1.19,
+   "current": {
+    "score": 79.3,
+    "scores": [
+     72.2,
+     79.7,
+     79.3
+    ]
+   },
+   "candidates": {
+    "mtp": {
+     "keys": {
+      "drafter": "mtp",
+      "lookup": "0"
+     },
+     "score": 110.9,
+     "ratio": 1.396,
+     "ratios": [
+      1.549,
+      1.391,
+      1.396
+     ],
+     "per_prompt": {
+      "code": 1.411,
+      "prose": 1.227,
+      "agent": 1.236,
+      "quote": 1.221,
+      "edit": 2.07
+     },
+     "taken": false
+    },
+    "dflash2": {
+     "keys": {
+      "drafter": "dflash2",
+      "lookup": "0"
+     },
+     "score": 132.0,
+     "ratio": 1.693,
+     "ratios": [
+      1.804,
+      1.655,
+      1.693
+     ],
+     "per_prompt": {
+      "code": 1.831,
+      "prose": 1.406,
+      "agent": 1.385,
+      "quote": 1.508,
+      "edit": 2.396
+     },
+     "taken": true
+    }
+   },
+   "picked": "dflash2"
+  },
+  "lookup": {
+   "rounds": 3,
+   "noise": 0.048,
+   "needed_ratio": 1.096,
+   "current": {
+    "score": 127.0,
+    "scores": [
+     126.9,
+     127.0,
+     133.0
+    ]
+   },
+   "candidates": {
+    "lookup=3": {
+     "keys": {
+      "lookup": "3"
+     },
+     "score": 127.1,
+     "ratio": 0.967,
+     "ratios": [
+      1.057,
+      0.967,
+      0.956
+     ],
+     "per_prompt": {
+      "code": 0.979,
+      "prose": 1.012,
+      "agent": 0.966,
+      "quote": 0.949,
+      "edit": 1.03
+     },
+     "taken": false
+    }
+   },
+   "picked": "current"
+  },
+  "window": {
+   "rounds": 1,
+   "noise": null,
+   "needed_ratio": 1.03,
+   "current": {
+    "score": 129.0,
+    "scores": [
+     129.0
+    ]
+   },
+   "candidates": {
+    "window=4": {
+     "keys": {
+      "window": "4"
+     },
+     "score": 127.4,
+     "ratio": 0.988,
+     "ratios": [
+      0.988
+     ],
+     "per_prompt": {
+      "code": 0.874,
+      "prose": 1.049,
+      "agent": 1.006,
+      "quote": 1.03,
+      "edit": 0.99
+     },
+     "dropped": "not ahead in the first round"
+    },
+    "window=16": {
+     "keys": {
+      "window": "16"
+     },
+     "dropped": "<HTTPError 503: 'Service Unavailable'> engine log: serve.server_parts.engines.EngineDied: the engine exited before it was ready (see /var/lib/poly-strata/qwen-4-35b-a3b-gsq-rco-iq3xxs-128k-strata.engine.log) | [router] qwen-4-35b-a3b-gsq-rco-iq3xxs-128k-strata: engine exited with 1"
+    }
+   },
+   "picked": "current"
+  },
+  "leviathan": {
+   "rounds": 1,
+   "noise": null,
+   "needed_ratio": 1.03,
+   "current": {
+    "score": 132.2,
+    "scores": [
+     132.2
+    ]
+   },
+   "candidates": {
+    "leviathan=on": {
+     "keys": {
+      "leviathan": "on"
+     },
+     "score": 110.2,
+     "ratio": 0.834,
+     "ratios": [
+      0.834
+     ],
+     "per_prompt": {
+      "code": 0.73,
+      "prose": 0.917,
+      "agent": 0.931,
+      "quote": 0.84,
+      "edit": 0.769
+     },
+     "dropped": "not ahead in the first round"
+    }
+   },
+   "picked": "current"
+  },
+  "threads": {
+   "rounds": 3,
+   "noise": 0.053,
+   "needed_ratio": 1.106,
+   "current": {
+    "score": 122.5,
+    "scores": [
+     122.5,
+     121.7,
+     128.1
+    ]
+   },
+   "candidates": {
+    "threads=14": {
+     "keys": {
+      "threads": "14"
+     },
+     "score": 130.1,
+     "ratio": 1.033,
+     "ratios": [
+      1.062,
+      0.915,
+      1.033
+     ],
+     "per_prompt": {
+      "code": 1.027,
+      "prose": 1.025,
+      "agent": 1.05,
+      "quote": 1.138,
+      "edit": 1.085
+     },
+     "taken": false
+    },
+    "threads=19": {
+     "keys": {
+      "threads": "19"
+     },
+     "score": 108.9,
+     "ratio": 0.89,
+     "ratios": [
+      0.89
+     ],
+     "per_prompt": {
+      "code": 0.943,
+      "prose": 0.962,
+      "agent": 0.952,
+      "quote": 0.727,
+      "edit": 0.887
+     },
+     "dropped": "not ahead in the first round"
+    }
+   },
+   "picked": "current"
+  },
+  "prompt-batch": {
+   "rounds": 1,
+   "noise": null,
+   "needed_ratio": 1.03,
+   "current": {
+    "score": 1892.3,
+    "scores": [
+     1892.3
+    ]
+   },
+   "candidates": {
+    "1024": {
+     "keys": {
+      "prompt-batch": "1024"
+     },
+     "score": 1766.2,
+     "ratio": 0.933,
+     "ratios": [
+      0.933
+     ],
+     "per_prompt": {
+      "prefill": 0.933,
+      "decode": 0.883
+     },
+     "dropped": "not ahead in the first round"
+    },
+    "4096": {
+     "keys": {
+      "prompt-batch": "4096"
+     },
+     "score": 1881.0,
+     "ratio": 0.994,
+     "ratios": [
+      0.994
+     ],
+     "per_prompt": {
+      "prefill": 0.994,
+      "decode": 1.008
+     },
+     "dropped": "not ahead in the first round"
+    },
+    "8192": {
+     "keys": {
+      "prompt-batch": "8192"
+     },
+     "dropped": "<HTTPError 503: 'Service Unavailable'> engine log: serve.server_parts.engines.EngineDied: the engine exited before it was ready (see /var/lib/poly-strata/qwen-4-35b-a3b-gsq-rco-iq3xxs-128k-strata.engine.log) | [router] qwen-4-35b-a3b-gsq-rco-iq3xxs-128k-strata: engine exited with 1"
+    }
+   },
+   "picked": "current"
+  },
+  "full-context": [
+   {
+    "ok": true,
+    "ctx": 131072,
+    "prompt_batch": 2048,
+    "prompt_tokens": 125798,
+    "reply_tokens": 800,
+    "prefill": 1946.0,
+    "decode": 91.3,
+    "fill": 0.966,
+    "short_reply": false,
+    "changed": {}
+   }
+  ],
+  "expert-profile": {
+   "rounds": 3,
+   "noise": 0.168,
+   "needed_ratio": 1.336,
+   "current": {
+    "score": 97.1,
+    "scores": [
+     97.1,
+     110.0,
+     93.7
+    ]
+   },
+   "candidates": {
+    "on": {
+     "keys": {
+      "expert-profile": "on"
+     },
+     "score": 94.6,
+     "ratio": 1.01,
+     "ratios": [
+      1.05,
+      0.803,
+      1.01
+     ],
+     "per_prompt": {
+      "heldout": 1.01
+     },
+     "taken": false
+    }
+   },
+   "picked": "current"
+  }
+ },
+ "discover": {
+  "mode": "alternating rounds",
+  "pick": 2048,
+  "pick_rule": "a change must beat the current value by more than 3% and twice its spread",
+  "best_prefill": 1892.3,
+  "full_context": {
+   "ok": true,
+   "ctx": 131072,
+   "prompt_batch": 2048,
+   "prompt_tokens": 125798,
+   "reply_tokens": 800,
+   "prefill": 1946.0,
+   "decode": 91.3,
+   "fill": 0.966,
+   "short_reply": false,
+   "changed": {}
+  },
+  "ladder": [
+   {
+    "batch": 1024,
+    "status": "PASS",
+    "prefill": 1766.2,
+    "decode": 107.2,
+    "load_s": 52.6,
+    "reason": "not ahead in the first round"
+   },
+   {
+    "batch": 2048,
+    "status": "PASS",
+    "prefill": 1892.3,
+    "decode": 121.4,
+    "load_s": 109.9,
+    "reason": null
+   },
+   {
+    "batch": 4096,
+    "status": "PASS",
+    "prefill": 1881.0,
+    "decode": 122.4,
+    "load_s": 112.2,
+    "reason": "not ahead in the first round"
+   },
+   {
+    "batch": 8192,
+    "status": "FAIL",
+    "prefill": null,
+    "decode": null,
+    "load_s": null,
+    "reason": "<HTTPError 503: 'Service Unavailable'> engine log: serve.server_parts.engines.EngineDied: the engine exited before it was ready (see /var/lib/poly-strata/qwen-4-35b-a3b-gsq-rco-iq3xxs-128k-strata.engine.log) | [router] qwen-4-35b-a3b-gsq-rco-iq3xxs-128k-strata: engine exited with 1"
+   }
+  ]
+ },
+ "request": {
+  "prefill_prompt_tokens": 96177,
+  "decode_prompt_tokens": 106,
+  "max_tokens": 4000,
+  "completion_tokens": 4000,
+  "total_tokens": 4106,
+  "cache_n": 0,
+  "prefill_cache_n": 0,
+  "predicted_n": 4000,
+  "finish_reason": "length",
+  "truncated": true,
+  "degeneracy": 0.0
+ },
+ "speed_method": "bench.sh standard"
+}

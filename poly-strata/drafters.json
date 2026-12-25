@@ -53,5 +53,23 @@
    ],
    "source": "PolyStrata catalog"
   }
+ },
+ "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF": {
+  "dflash2": {
+   "repo": "RadixArk/Qwen4-35B-A3B-Dflash2",
+   "files": [
+    [
+     "model.safetensors",
+     790326352,
+     "50dd263ecee4e8e8ec26c1a7c3d3b9630450305483c35cad2f4b60cb7ad3dc9d"
+    ],
+    [
+     "config.json",
+     2072,
+     "62812584d0cb5a1824a8141d7996cd546a97df952fe785a8e6e0c07e96a0801f"
+    ]
+   ],
+   "source": "PolyStrata setup, added by hand"
+  }
  }
 }

@@ -20,6 +20,8 @@ models.ini is read once, at start.
 
 Preset keys (anything else fails the load with a message, rather than being ignored):
   hf, hf-file            Hugging Face repo[:quant] / a file name in the repo; resolved offline in the HF cache
+  ple-gguf               a second GGUF in the hf repo's snapshot (path relative to the snapshot root, or absolute),
+                         passed as --ple-gguf (Qwen4 GSQ-RCO's n-gram table)
   arch                   qwen4exp for Qwen4 (selects its model-card defaults); leave out otherwise
   ctx-size               engine --max-context
   kv, threads            engine --kv, --threads
@@ -57,7 +59,7 @@ PORT = int(os.environ.get("PORT", "8080"))
 CHILD = ("127.0.0.1", int(os.environ.get("CHILD_PORT", "8090")))
 LOAD_TIMEOUT = int(os.environ.get("LOAD_TIMEOUT", "900"))
 STOP_TIMEOUT = 60
-KEYS = {"hf", "hf-file", "arch", "ctx-size", "kv", "threads", "prompt-batch", "engine-args",
+KEYS = {"hf", "hf-file", "ple-gguf", "arch", "ctx-size", "kv", "threads", "prompt-batch", "engine-args",
         "temp", "top-k", "top-p", "min-p", "presence-penalty", "reasoning", "reasoning-effort", "drafter",
         "lookup", "window", "mtp-window", "leviathan", "expert-profile"}
 # preset keys that are one engine flag each; a key replaces the same flag in engine-args
@@ -93,15 +95,23 @@ def read_ini(path):
     return {n: {**defaults, **s} for n, s in sections.items()}
 
 
-def resolve_model(hf, hf_file):
-    """The first GGUF shard in the HF cache for `repo[:quant]`, or (None, why). Offline."""
-    repo, _, quant = hf.partition(":")
+def snapshot_dir(hf):
+    """The cached snapshot folder of `repo[:quant]`, or (None, why). Offline."""
+    repo = hf.partition(":")[0]
     rd = os.path.join(HUB, "models--" + repo.replace("/", "--"))
     try:
         rev = open(os.path.join(rd, "refs", "main")).read().strip()
     except OSError:
         return None, f"{repo} is not in the HF cache"
-    snap = os.path.join(rd, "snapshots", rev)
+    return os.path.join(rd, "snapshots", rev), ""
+
+
+def resolve_model(hf, hf_file):
+    """The first GGUF shard in the HF cache for `repo[:quant]`, or (None, why). Offline."""
+    repo, _, quant = hf.partition(":")
+    snap, why = snapshot_dir(hf)
+    if not snap:
+        return None, why
     if hf_file:
         p = os.path.join(snap, hf_file)
         return (p, "") if os.path.exists(p) else (None, f"{hf_file} is not in {repo}")
@@ -121,6 +131,18 @@ def resolve_model(hf, hf_file):
     if not pick:
         return None, f"no {quant or 'GGUF'} file of {repo} in the HF cache (run: tools/bench.sh fetch <name>)"
     return pick[0], ""
+
+
+def resolve_gguf(hf, rel):
+    """A GGUF named by a repo-relative path (or absolute path) inside the `hf` repo's cached snapshot, or (None, why)."""
+    repo = hf.partition(":")[0]
+    snap, why = snapshot_dir(hf)
+    if not snap:
+        return None, why
+    path = rel if os.path.isabs(rel) else os.path.join(snap, rel)
+    if not os.path.exists(path):
+        return None, f"{rel} of {repo} is not in the HF cache (run: tools/bench.sh fetch <name>)"
+    return path, ""
 
 
 def without_flag(args, flag, takes_value=True):
@@ -215,6 +237,11 @@ class Model:
         path, why = resolve_model(p.get("hf", ""), p.get("hf-file", ""))
         if not path:
             return None, why
+        ple_path = ""
+        if p.get("ple-gguf"):
+            ple_path, why = resolve_gguf(p.get("hf", ""), p["ple-gguf"])
+            if not ple_path:
+                return None, why
         # the snapshot link's target is a content hash, or the NVMe copy named by it: one tokenizer per model file
         out = os.path.join(WORK, "tokenizer", os.path.basename(os.path.realpath(path)))
         tok = os.path.join(out, "tokenizer")   # the tool writes this folder inside --out
@@ -230,6 +257,8 @@ class Model:
                 args += [flag, p[key]]
         args = ["--model"] + args + tuning_args(p, shlex.split(p.get("engine-args", "")),
                                                 os.path.basename(os.path.realpath(path)))
+        if ple_path:
+            args = without_flag(args, "--ple-gguf") + ["--ple-gguf", ple_path]
         extra, why = drafter_args(p)
         if extra is None:
             return None, why

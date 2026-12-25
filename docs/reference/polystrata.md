@@ -16,6 +16,16 @@ the tokenizer from the GGUF (PolyStrata's `strata_tokenizer.py`), starts the ser
   `docker logs` and the bench gates read it.
 - **`presence_penalty` is set to 0** unless an entry says otherwise: the model card's 1.5, which the server would apply
   to Qwen4 with thinking off, turns the MTP drafts off.
+- **`ple-gguf` names a second GGUF inside the `hf` repo's cached snapshot** (a path relative to the snapshot root, or an
+  absolute path) and is passed to the engine as `--ple-gguf`. For Qwen4's GSQ-RCO builds that is the shared
+  `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf` table: the main file is the first of two shards, and the engine allows the
+  missing sibling shard 2 when `--ple-gguf` supplies the PLE table. `bench.sh fetch` downloads that file too
+  (`tools/bench.sh` reads both `shard` and `ple-gguf`); `poly-strata/drafters.json` maps the GSQ-RCO repo to DFlash2.
+  Measured 2026-12-24 (records in `poly-strata/models/`), DFlash2 picked for both GSQ-RCO entries: standard decode 89
+  tok/s without thinking and 98 with it (the UD-Q4_K_XL thinking entry: 75), prefill 2117-2124 tok/s (2167).
+- **A PLE table that is not in the page cache slows decode** (GSQ-RCO, no drafter: 34-38 tok/s on the first replies
+  after evicting it, 80-83 cached). `model-cache` does not copy files under `ngram/` to NVMe. Read the table first
+  (`cat <file> >/dev/null`) before benchmarking.
 - `reasoning = off` becomes `reasoning_effort: none`. A request's own `reasoning_effort` wins.
 - The server ignores `ignore_eos` and `cache_prompt`; a unique tag at the start of a prompt avoids cache reuse.
 - No `/v1/completions`, `/tokenize` or `/detokenize`.
@@ -34,7 +44,7 @@ Single requests through openresty, not a benchmark.
 Qwen4 also passed: thinking on, a streamed tool call, a second turn that reused 16,569 of 16,598 prompt tokens, a client disconnect, and a switch to a llama.cpp model (no
 engine process left, VRAM released).
 
-**The entries are thinking only.** Without thinking, Inkling said it would call a tool and stopped (0 of 4 requests).
+**The checked UD-Q4_K_XL entries are thinking only.** Without thinking, Inkling said it would call a tool and stopped (0 of 4 requests).
 Its entry sets `reasoning-effort = 0.1` (minimal), as llama.cpp's does, and called the tool 4 of 4 times. Qwen4 has no presence penalty here, which its model card asks for without
 thinking and which would turn MTP off. A request can still name a lower `reasoning_effort`.
 

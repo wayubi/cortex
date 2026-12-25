@@ -2157,29 +2157,31 @@ ensure_model_cached() {
 # the mmproj of an entry that loads one, a file updated upstream -- is downloaded too.
 # Fast path (tools/hf_fetch.sh): resolve the entry's files from the repo's file
 # list -- the weights (`hf-file`, else the quant tag; split parts included), an
-# `mtp-*.gguf` or `dflash-*.gguf` drafter if the repo ships one, and the mmproj
-# when the section loads one (`no-mmproj = false`) -- and download them with
-# the `hf` client,
+# `mtp-*.gguf` or `dflash-*.gguf` drafter if the repo ships one, the mmproj
+# when the section loads one (`no-mmproj = false`), and extra GGUFs named by
+# `shard` or `ple-gguf` -- and download them with the `hf` client,
 # pinned to the commit already cached. Ctrl+C is safe (no ini edit, no restart,
 # no load) and a rerun resumes. Returns 2 when the files cannot be resolved
 # (no tag, HF unreachable), so fetch_model falls back to the online load.
 hf_fetch_entry() {
-  local M=$1 HF REPO QUANT HF_FILE NOMMPROJ SHARD REF_FILE REV TOKEN FILES
+  local M=$1 HF REPO QUANT HF_FILE NOMMPROJ SHARD PLE_GGUF REF_FILE REV TOKEN FILES
   MODEL=$M
   HF=$(read_ini_val hf); [ -n "$HF" ] || return 2
   REPO=${HF%%:*}; QUANT=""; [ "$HF" != "$REPO" ] && QUANT=${HF##*:}
   HF_FILE=$(read_ini_val hf-file)
   NOMMPROJ=$(read_ini_val no-mmproj)
-  # `shard` (--shard/--ple): extra GGUF files the model needs that the quant tag
-  # does not match (a repo's n-gram table in a subfolder), comma separated, each
-  # a path in this repo's cache; the part after `snapshots/<rev>/` is fetched.
+  # `shard` (--shard/--ple) and `ple-gguf`: extra GGUF files the model needs that
+  # the quant tag does not match (a repo's n-gram table in a subfolder), comma
+  # separated, each a repo-relative path or a path in this repo's cache; the part
+  # after `snapshots/<rev>/` is fetched.
   SHARD=$(read_ini_val shard)
+  PLE_GGUF=$(read_ini_val ple-gguf)
   REF_FILE="$ROOT/.local/llama-cpp_data/hub/models--${REPO/\//--}/refs/main"
   REV=main; [ -f "$REF_FILE" ] && REV=$(cat "$REF_FILE")
   TOKEN=${HF_TOKEN:-$(docker exec "$DOCKER_LOG" printenv HF_TOKEN 2>/dev/null || true)}
-  FILES=$(HF_TOKEN="$TOKEN" python3 - "$REPO" "$REV" "$QUANT" "$HF_FILE" "$NOMMPROJ" "$SHARD" <<'EOF'
+  FILES=$(HF_TOKEN="$TOKEN" python3 - "$REPO" "$REV" "$QUANT" "$HF_FILE" "$NOMMPROJ" "$SHARD" "$PLE_GGUF" <<'EOF'
 import json, os, re, sys, urllib.request
-repo, rev, quant, hf_file, nommproj, shard = sys.argv[1:7]
+repo, rev, quant, hf_file, nommproj, shard, ple_gguf = sys.argv[1:8]
 req = urllib.request.Request(f"https://huggingface.co/api/models/{repo}/tree/{rev}?recursive=1")
 if os.environ.get("HF_TOKEN"):
     req.add_header("Authorization", "Bearer " + os.environ["HF_TOKEN"])
@@ -2207,7 +2209,7 @@ else:
 mtp = sorted((p for p in root if p.lower().startswith("mtp-")), key=size.get)
 dflash = sorted((p for p in root if p.lower().startswith("dflash")), key=size.get)
 want += mtp[:1] + dflash[:1]
-for s in filter(None, (x.strip() for x in shard.split(","))):
+for s in filter(None, (x.strip() for v in (shard, ple_gguf) for x in v.split(","))):
     rel = s.split("/snapshots/", 1)[1].split("/", 1)[1] if "/snapshots/" in s else s
     if rel not in size: sys.exit(2)
     want.append(rel)
