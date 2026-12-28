@@ -35,7 +35,7 @@ services:
     # Saved slots (KV cache + context checkpoints) of unloaded models, RAM only,
     # capped; emptied on every container start. Model weights never go here.
     # 12g: one save of a 35B agent model is ~2.5-3 GB near full context; the
-    # agent models (groot, nail-qwen, cyber-tiel, mellum, gemma) need ~9 GB together.
+    # agent models (groot, nail-qwen, cyber-tiel, gemma) need ~8 GB together.
     tmpfs:
       - /slot-cache:size=12g
     environment:

@@ -1,7 +1,7 @@
 ---
 description: Makes file changes from a complete brief: code, data or documents. Give it the exact files it may change, the change to make (for data or document fixes, the exact items, the rule to apply and the source text), the constraints, and how to tell it is done; it does not explore the codebase, run commands or decide scope. Several coder tasks may run in one batch, so never give two tasks the same file.
 mode: subagent
-model: cortex-llama-cpp/mellum-2.1-12b-a2.5b-q4-128k-think
+model: cortex-llama-cpp/groot-19b-a3b-iq3m-128k-think-coder
 permissions:
   - action: shell
     resource: "*"

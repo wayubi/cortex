@@ -19,7 +19,7 @@ tracker").
   |---|---|---|---|
   | triage | primary, `/triage` | groot (GPU, fast) | writes, groups and ranks work orders |
   | engineer | primary, `/implement` | inkling (slow reader: minutes before it starts) | plans, briefs coders, checks, loops with the auditor |
-  | coder, scout | subagents | mellum | make the changes; search |
+  | coder, scout | subagents | groot | make the changes; search |
   | advisor, reviewer | subagents | nail-qwen | check against the documents; check the code |
   | auditor | subagent, or `/audit` | cyber-tiel-coder | audits the work order; commits accepted work |
 
@@ -43,7 +43,7 @@ tracker").
    are resolved.
 2. Leave it to run. It goes through, on its own:
    - reading the work order and the code (minutes, on inkling);
-   - **coder batches** on mellum, one coder per file; dependent work in a later batch;
+   - **coder batches** on groot, one coder per file; dependent work in a later batch;
    - its own quick checks, then the **advisor** until it passes, then the **reviewer**;
    - writing `Report back, round N` into the work order;
    - the **auditor**, which reads the work order and the repository itself and runs the PASS
@@ -86,7 +86,7 @@ everything still open.
   report. Nothing is pushed: that is yours.
 - **`/audit work-order-NNNNNN`** runs the auditor by hand, for work done outside `/implement`.
 - **Watching it:** `docker logs -f cortex-openresty-1 | grep '\[lua\]'` shows each model switch
-  (`switch:` to mellum means coders are working; to cyber-tiel, the audit).
+  (`switch:` to groot means coders are working; to cyber-tiel, the audit).
 - **Nits and problems outside the work order** become new issues, never extra work in the work
   order; the next `/triage` picks them up.
 - **Why fresh sessions:** a builder that needs earlier chat shows the work order is incomplete, and

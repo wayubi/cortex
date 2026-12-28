@@ -33,8 +33,8 @@ machine-specific skills) stays in the config volume.
 | File | Kind | Model | What |
 |---|---|---|---|
 | `agents/engineer.md` | primary | inkling-2-mini-q4-96k-think-loopgpu | plans, has coders write the bulk of the code and makes the surgical edits itself, quick-checks their work, then advisor until PASS, then reviewer, then (work orders) auditor until accepted |
-| `agents/coder.md` | subagent | mellum-2.1-12b-a2.5b-q4-128k-think | makes file changes (code, data, documents) from a complete brief; only the named files |
-| `agents/scout.md` | subagent | mellum (same entry) | read-only search; answers with `path:line` evidence |
+| `agents/coder.md` | subagent | groot-19b-a3b-iq3m-128k-think-coder | makes file changes (code, data, documents) from a complete brief; only the named files |
+| `agents/scout.md` | subagent | groot (same entry) | read-only search; answers with `path:line` evidence |
 | `agents/vision.md` | subagent | gemma-4-12b-q4-64k-vision | reads images for the text-only agents |
 | `agents/advisor.md` | subagent | nail-qwen3.6-35b-a3b-q4-128k-think-coder | checks work and plans against the source documents; verdict `PASS` / `NOT PASSED` / `CAN'T VERIFY` |
 | `agents/reviewer.md` | subagent | nail-qwen (same entry) | reviews the code changes for defects |
@@ -139,7 +139,7 @@ other model.
 
 ## Why it is built this way
 
-- **Batches.** Each delegation swaps the engineer's model out and mellum in, and back. The slot
+- **Batches.** Each delegation swaps the engineer's model out and the coders' in, and back. The slot
   cache restores the engineer's processed conversation after a swap (measured on groot: ~9 s
   instead of re-reading ~51K tokens; it matters more on inkling, which reads ~90 tokens/s), but every
   swap is still a load each way, and only one conversation per model survives a swap. Subagents
@@ -147,7 +147,7 @@ other model.
   prompt cache (`--cache-ram`) keeps each one's prompt (measured on mellum: 21 tokens re-processed
   instead of 19K). One batch per stage means one wake-up instead of one per task.
 - **One model per message.** Mixing models in one message swaps between requests. Coder + scout
-  share mellum; vision goes alone; advisor and reviewer share nail-qwen but are called one at a
+  share groot; vision goes alone; advisor and reviewer share nail-qwen but are called one at a
   time. Two differently named models.ini entries swap even with the same weights, so agents that
   share a model use the identical entry name.
 - **The engineer's model differs from every subagent's**; the batching rules assume each
@@ -161,7 +161,7 @@ other model.
   decode, wrote everything itself through shell edits, with no coder or scout call at all. A
   batch costs two swaps; writing hundreds of lines at 21 t/s instead of mellum's 121 costs more.
   Delegation was then required for every change, with dependent work in a later batch.
-- **Coders get the tasks with leverage, in small briefs.** Mellum (2.5B active) is fast but small. Its first real
+- **Coders get the tasks with leverage, in small briefs.** The first coder model, Mellum (2.5B active), was fast but small. Its first real
   brief (2026-11-27) was one coder for three files, line numbers instead of text, and "read the
   work order first": in 12 minutes and ~39k output tokens it made two edits, one of which broke the
   file, spent turns on `execute` (sandboxed JavaScript, no `fs`), and reported the rest not done.
@@ -170,7 +170,7 @@ other model.
   from an outline, a function from its behaviour, repeated changes); the engineer makes the
   surgical edits. A brief is one file and one task, self-contained, located by a quoted anchor, in
   behaviour rather than code. The coder searches with escaped regexes, reads each edit back and
-  stops after two failed edits. Whether mellum then does well is unmeasured.
+  stops after two failed edits. How groot does as coder under these rules is unmeasured.
 - **Advisor before reviewer, never together.** Reviewing code that does not yet meet the
   requirements is wasted, and its findings can conflict with the advisor's fixes. (Speed is not
   the reason: on one model both would keep their prompts, with the same two swaps.)
@@ -202,7 +202,7 @@ other model.
 - **Reviewer covers code defects, advisor covers requirements;** their descriptions point at each
   other. Both, and the engineer, read untracked files (`git status`), since coders create files
   `git diff` does not show.
-- **Coder has minimal tools.** mellum is a good coder but poor at agentic work, so the engineer
+- **Coder has minimal tools.** chosen when the coder was a small model that was poor at agentic work: the engineer
   explores, runs and verifies; the coder follows a brief and puts questions in its report.
 - **Jobs that call cortex.** Any engineer turn is a request to its own model, so a turn while a
   script or test is sending requests to cortex swaps models under it. The engineer recognises
@@ -275,10 +275,10 @@ Session data for checking these is in the config volume (`share/opencode/opencod
 copy it out before reading. The openresty log shows the swaps:
 `docker logs cortex-openresty-1 2>&1 | grep "switch:" | tail`.
 
-- The engineer sends changes to coders (look for `switch:` to mellum, and coder child sessions),
+- The engineer sends changes to coders (look for `switch:` to groot, and coder child sessions),
   and OpenCode runs a batch's subagent calls together (one switch per batch, not per task).
 - Subagents get absolute paths (advisor sessions no longer open with `File not found` reads).
-- mellum's tool calls work inside OpenCode.
+- groot's tool calls work inside OpenCode.
 - The `read` tool passes images to the vision model as images.
 - `doom_loop: deny` stops a subagent that repeats a failing call, and after how many.
 - `/implement` leaves the session on the engineer afterwards, or only that one message.
@@ -307,19 +307,18 @@ copy it out before reading. The openresty log shows the swaps:
   match the expected peg-native format"); re-test on b12785.
 - **Vision uses the 64k-vision entry**, untuned with the projector and unbenched (32k-vision is
   benched). Bench it, or fall back to 32k-vision.
-- **Coder/scout:** mellum 128k-think kept (fastest coding model).
+- **Coder/scout:** groot 128k-think-coder (61 t/s decode). Quality in these roles is unmeasured.
 
 ### Hard-coder / thinker subagent on raon (planned, not added)
 
 One subagent on **raon-1-mini** with two modes: **hard-coder** (the coder's rules, for tasks the
-engineer marks hard or that failed verification after mellum) and **thinker** (a decision on a
-short, self-contained hard problem; no edits). Mellum stays the default coder (121 vs 27 t/s decode).
+engineer marks hard or that failed verification after the default coder) and **thinker** (a decision on a
+short, self-contained hard problem; no edits). groot stays the default coder (61 vs 27 t/s decode).
 
 - **Evidence** (two private agentic fix benchmarks, one run per row unless noted): on the hard fix
   (the issue's own plan is wrong and must be checked against real data) raon Q4 4/4 and Q5 2/2
   right, cyber-tiel-coder-35b 3/3, groot IQ3_M 1/2, nail-qwen 0/1; raon took 24-42 min per run,
-  groot 13-16 min. On the easier set raon Q5 passed both fixes, Q4 failed one. mellum was in
-  neither benchmark.
+  groot 13-16 min. On the easier set raon Q5 passed both fixes, Q4 failed one.
 - **Entry:** `raon-1-mini-q5-64k-think-coder`, copied from the 128k `-think-coder` section with
   `ctx-size 65536`, then bisected and benched. 64k budget: prompt and brief ~4-8K, files ~10-20K,
   reasoning ~8-16K, tool results ~3-6K; output cap 16,384. A smaller ctx lets `-fit` move more of
