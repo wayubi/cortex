@@ -264,7 +264,11 @@ models_write_opencode() {
                 capabilities: {
                   tools: .tools,
                   input: (if .vision then ["text", "image"] else ["text"] end),
-                  output: ["text"]
+                  output: ["text"],
+                  # Without reasoning metadata OpenCode gives every custom openai-compatible
+                  # model low/medium/high effort variants that send reasoning_effort and
+                  # override the effort the models.ini entry sets in the backend.
+                  reasoning: { supported: false }
                 }
               }
             }) | from_entries)
@@ -285,7 +289,8 @@ models_write_opencode() {
                 capabilities: {
                   tools: .tools,
                   input: (if .vision then ["text", "image"] else ["text"] end),
-                  output: ["text"]
+                  output: ["text"],
+                  reasoning: { supported: false }
                 }
               }
             }) | from_entries)

@@ -173,6 +173,10 @@ been checked: `docs/reference/polystrata.md`.
     tool-support field and sends tools to every model.
   - **Output limit** (Pi `maxTokens`, OpenCode `limit.output`): `min(context/4, 16384)` unless
     `model-meta.json` sets `output`. Chosen 2026-11-04 from one day of logs, not measured as best.
+  - **Effort:** each models.ini entry sets its own reasoning level, and a request's
+    `reasoning_effort` overrides it. OpenCode would give every custom openai-compatible model
+    low/medium/high effort variants unless its `capabilities.reasoning` is set, so the generator
+    writes `{"supported": false}` and the clients send no `reasoning_effort`.
 - **Installers** (`install-pi.sh`, `install-opencode.sh`, served on every openresty port for
   `curl URL | sh`; apt or apk) install the agent and its model list; `--help` lists the flags. The
   official OpenCode v2 installer needs bash.
