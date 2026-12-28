@@ -85,8 +85,9 @@ after running project code and report any change a command made.
 6. When it believes it is done: the **advisor alone**, with document and data paths, the diff,
    the full output of every script, scorer or test the documents name, and its claims; it fixes
    findings until the verdict is `PASS` (at most three rounds, else it reports the open findings
-   and skips the reviewer). Then the **reviewer alone**; Critical/High findings fixed (at most two
-   rounds), and the advisor asked once more if a fix changes behaviour a requirement covers.
+   and skips the reviewer). Then the **reviewer alone**; it passes when no Critical or High
+   finding is open (at most two rounds), every other finding is fixed or answered in the report, and
+   the advisor is asked once more if a fix changes behaviour a requirement covers.
 7. Its report answers or escalates every item of the latest review.
 
 ### Work orders
