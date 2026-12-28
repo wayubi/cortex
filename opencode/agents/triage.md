@@ -22,6 +22,9 @@ permissions:
   - action: shell
     resource: "git push*"
     effect: deny
+  - action: shell
+    resource: "git -C * push*"
+    effect: deny
   # records live in the tracker; never commit files
   - action: shell
     resource: "git add*"
@@ -58,6 +61,9 @@ permissions:
     effect: deny
   - action: shell
     resource: "git clean*"
+    effect: deny
+  - action: shell
+    resource: "git -C * clean*"
     effect: deny
   - action: shell
     resource: "sudo *"

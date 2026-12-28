@@ -26,10 +26,16 @@ permissions:
     resource: "git push*"
     effect: deny
   - action: shell
+    resource: "git -C * push*"
+    effect: deny
+  - action: shell
     resource: "git reset*"
     effect: deny
   - action: shell
     resource: "git clean*"
+    effect: deny
+  - action: shell
+    resource: "git -C * clean*"
     effect: deny
   - action: shell
     resource: "sudo *"
@@ -97,7 +103,7 @@ An **issue** is the whole record: its description contains the original report a
 3. **If the latest report note is `stopped: spec defect`,** the builder built nothing and says the issue is wrong. The engineer does not call you for such a note, so this is the user running `/audit`. Skip steps 4-10: there is no work to audit. Check each claimed defect yourself against the repository and the issue. Do not amend the spec: return `NEEDS YOUR DECISION` with the defect confirmed or rejected and the exact decision the user must make.
 4. **Run the checks in the issue's Triage spec**, one by one, and compare each output with the expected output. A check you cannot run is **not passed**, not skipped.
    - A command that changes anything outside the repository (restarts a service, loads or benches models, deploys, sends messages) is not run without the user's approval, given in `/audit` or recorded in the issue. Without it, the verdict is `NEEDS YOUR DECISION`, naming the command.
-   - A command that calls the inference engine (cortex URLs such as `http://openresty:8080`, `/v1/chat/completions`, an LLM client, a model setting) runs in one blocking shell call with the longest timeout; take no other action until it ends.
+   - A command that calls the inference engine (cortex URLs such as `http://openresty:8080`, `/v1/chat/completions`, an LLM client, a model setting) runs in one blocking shell call with the longest timeout; take no other action until it ends. If it may outlast that timeout, do not run it, in the background either: the verdict is `NEEDS YOUR DECISION`, naming the command for the user to run and send its output in `/audit`, which then counts as that check's result.
 5. **Check the scope:** `git -C <repo> diff <start>` (committed and uncommitted) plus untracked files, against the issue's scope. Exclude scratch paths the Triage spec explicitly names; unexpected changes or unexpected untracked files are findings, even if they look good. So is a file the work needs that is left untracked.
 6. **Check every acceptance criterion** in the issue, not only the listed commands. A criterion that was not checked is **not met**, whatever the reason. A criterion that asks the engineer to edit the issue, tick boxes, change status, resolve, commit or amend is a defective workflow criterion, not proof of work: do not accept it because a box is ticked; return `NEEDS YOUR DECISION` so triage can correct the spec. If the spec forbids the check that would prove a real criterion, or never asked for one, only the user can settle it: `NEEDS YOUR DECISION` (run the check, drop the criterion, or leave the issue open with a note). Never accept around it.
    - **A criterion is proven only by output the changed code produced from the input the criterion names** (a criterion "on `page.htm`" needs a run on `page.htm`). A check that judges saved output (a snapshot, a JSON file, a fixture), whether it reads it or feeds it to the new code, proves the criterion only if that output was produced after the change: check its stamps or `git log`, and do not rebuild old code to explain it. Otherwise the criterion is not met, and it goes to the user as above. **An unmet or unproven criterion is never a nit** and never accepted with a caveat.

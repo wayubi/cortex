@@ -9,6 +9,9 @@ permissions:
   - action: subagent
     resource: "*"
     effect: deny
+  - action: question
+    resource: "*"
+    effect: deny
   - action: doom_loop
     resource: "*"
     effect: deny
@@ -23,10 +26,31 @@ permissions:
     resource: "git push*"
     effect: deny
   - action: shell
-    resource: "git reset --hard*"
+    resource: "git -C * push*"
+    effect: deny
+  - action: shell
+    resource: "git reset*"
+    effect: deny
+  - action: shell
+    resource: "git checkout*"
+    effect: deny
+  - action: shell
+    resource: "git restore*"
+    effect: deny
+  - action: shell
+    resource: "git -C * reset*"
+    effect: deny
+  - action: shell
+    resource: "git -C * checkout*"
+    effect: deny
+  - action: shell
+    resource: "git -C * restore*"
     effect: deny
   - action: shell
     resource: "git clean*"
+    effect: deny
+  - action: shell
+    resource: "git -C * clean*"
     effect: deny
   - action: shell
     resource: "sudo *"

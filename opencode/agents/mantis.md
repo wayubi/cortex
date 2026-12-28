@@ -23,10 +23,16 @@ permissions:
     resource: "git push*"
     effect: deny
   - action: shell
+    resource: "git -C * push*"
+    effect: deny
+  - action: shell
     resource: "git reset --hard*"
     effect: deny
   - action: shell
     resource: "git clean*"
+    effect: deny
+  - action: shell
+    resource: "git -C * clean*"
     effect: deny
   - action: shell
     resource: "sudo *"

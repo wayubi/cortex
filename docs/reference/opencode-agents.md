@@ -55,15 +55,16 @@ special-character denies) kept refusing the agents' real work. Safety rests on t
 
 | Agent | Edit tool | Shell | Also denied |
 |---|---|---|---|
-| advisor, reviewer, scout | no | **allowed**, except `rm`, `git push`, `git reset --hard`, `git clean`, `sudo`, `docker` | subagent; repeated failing calls (`doom_loop`) |
+| advisor, reviewer, scout | no | **allowed**, except `rm`, `git push`, `git reset`, `git checkout`, `git restore`, `git clean`, `sudo`, `docker` | subagent; `question` (would block a batch); repeated failing calls (`doom_loop`) |
 | coder | yes | none (it edits to a brief; the engineer runs the checks) | subagent; `question` (would block a batch); `doom_loop` |
-| vision | no | none | subagent; `doom_loop` |
-| triage | yes, by instruction only tracker records | **allowed**, except the checkers' list, any `git reset` (it would undo a commit as `--amend` does) and the bulk forms `git add -A`/`-u`/`.`, `git commit -a`/`--amend`, `git stash` | subagent; `doom_loop` |
+| vision | no | none | subagent; `question`; `doom_loop` |
+| triage | yes, by instruction only tracker records | **allowed**, except `rm`, `git push`, `git clean`, `sudo`, `docker`, any `git reset` (it would undo a commit as `--amend` does) and the bulk forms `git add -A`/`-u`/`.`, `git commit -a`/`--amend`, `git stash` | subagent; `doom_loop` |
 | auditor | yes, by instruction only tracker records | as triage | subagent; `question` (it returns `NEEDS YOUR DECISION` instead); `doom_loop` |
-| engineer | OpenCode defaults (no rules) | | |
+| engineer | yes | **allowed**, except `git add`, `git commit`, `git reset`, `git push` (records and commits belong to the auditor) | |
 
 OpenCode checks each part of a chained command (`a && b`, `a | b`, `a; b`) on its own; the last
-matching rule wins. The advisor and reviewer record `git -C <repo> status --porcelain` before and
+matching rule wins. A `git push` or `git clean` deny, and the checkers' `reset`, `checkout` and
+`restore` denies, are repeated for the `git -C <repo> …` form. The advisor and reviewer record `git -C <repo> status --porcelain` before and
 after running project code and report any change a command made.
 
 ## Flow
@@ -87,7 +88,8 @@ after running project code and report any change a command made.
    findings until the verdict is `PASS` (at most three rounds, else it reports the open findings
    and skips the reviewer). Then the **reviewer alone**; it passes when no Critical or High
    finding is open (at most two rounds), every other finding is fixed or answered in the report, and
-   the advisor is asked once more if a fix changes behaviour a requirement covers.
+   the advisor is asked once more if a fix changes behaviour a requirement covers. Each audit
+   return allows one more round of each for its fixes.
 7. Its report answers or escalates every item of the latest review.
 
 ### Work orders
@@ -208,7 +210,9 @@ other model.
 - **Jobs that call cortex.** Any engineer turn is a request to its own model, so a turn while a
   script or test is sending requests to cortex swaps models under it. The engineer recognises
   such jobs (cortex URLs, `/v1/chat/completions`, an LLM client, a model setting; unknown = treat as
-  one), runs them in one blocking call, and takes no turns or subagent calls until they end.
+  one), runs them in one blocking call, and takes no turns or subagent calls until they end. A job
+  that may outlast the shell timeout is not started by an agent: the user runs it and sends the
+  output, since every call to wait for it would be another turn.
   Bot-marked scripts may be held up to `HUMAN_HOLD` (120 s) after its last request; that is expected.
 - **Inkling as engineer** (inkling-2-mini, the user's choice on 2026-11-27; groot before). Now the
   poly-strata 128k entry: benched 2026-12-23 at 49.9 t/s decode and 656 t/s prefill. A fresh session
