@@ -1,8 +1,8 @@
 ---
-description: Run in a fresh session (/new). The triage agent triages open issues (and plans, when named) into prioritised work orders; it proposes first, and writes and commits the records on your approval. Also revises a work order nobody has started (/triage revise work-order-N …)
+description: Run in a fresh session (/new). The triage agent prepares open tracker issues for implementation: verifies evidence, writes the triage spec and acceptance criteria, prioritises, and marks each issue ready or feedback. It updates issues directly, asking only for decisions, closures or splits. No files.
 agent: triage
 ---
 
-Triage open issues into work orders, following your /triage procedure: propose the work orders, their ranking and the items left out, and wait for my approval before writing anything. If I ask you to revise a work order nobody has started, propose the revision and wait the same way. Every approval I give (a model run, a restart, a dropped criterion) goes into the work order.
+Prepare the tracker issues in scope for implementation, following your /triage procedure: resolve this repository's tracker profile and project, read the issues and their notes, inspect the code they touch, and update each issue with a complete Triage spec or mark it feedback with the exact questions. Acceptance criteria are outcomes only — never record-keeping steps such as ticking boxes, setting status, resolving, or committing — and the Triage spec must state that it supersedes older workflow instructions in the issue. Verify that the proposed change actually achieves the goal, including conditional truth tables and allow/reject direction. Triage is the first step and updates issues directly; ask me only for decisions, approvals, closing or splitting issues, or widening scope. Never change files.
 
-Scope from the user (if none: every open issue not already in an open work order; plans only when named): $ARGUMENTS
+Scope from the user (if none: every open issue in the resolved project not already in progress and needing triage): $ARGUMENTS

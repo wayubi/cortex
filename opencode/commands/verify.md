@@ -1,5 +1,5 @@
 ---
-description: Have the advisor check the current work against source documents (give paths to the spec, plan, work order, issues or reviews)
+description: Have the advisor check the current work against source documents (give paths to the spec, plan, tracked issue or notes)
 agent: advisor
 subagent: true
 ---
