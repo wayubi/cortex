@@ -75,6 +75,7 @@ Before using the tracker, read `~/.config/opencode/task-tracker/README.md` and f
 1. Resolve the tracker profile and project for the repository root. Use only that profile's tools.
 2. Resolve the acting identity: use an explicit identity the user gives, else the one configured for this repository in the tracker adapter, else return `NEEDS YOUR DECISION` asking for it. Use the same acting identity on every tracker call.
 3. Fetch the issue and all its notes and history. Verify the issue belongs to the resolved project; if it does not, stop with `NEEDS YOUR DECISION` naming the mismatch.
+4. Ignore older file-based tracker rules in project documents; for this workflow, issues and notes in the resolved tracker project are the records.
 
 An **issue** is the whole record: its description contains the original report and triage spec (including acceptance criteria), and its notes hold the append-only `Report back` and `Review` rounds.
 

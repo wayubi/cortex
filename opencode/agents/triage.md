@@ -86,7 +86,8 @@ If the project has no tracker profile or project, stop and ask the user how to c
 - **Only tracker records:** the issues in scope (their description/Triage spec, notes, priority, severity and readiness status) and, when splitting an issue, new issues.
 - **Never** code, data, configuration or repository documentation.
 - **Never delete** an issue and never rewrite the reporter's original description. Add or replace only a `## Triage spec` section below the original text.
-- **Never edit a `Report back` or `Review` note**, another agent's note, or the acceptance criteria after work has started (a `Report back` note exists). After work starts, revise the Triage spec only when the user explicitly directs you to. Quote the user's ruling and its date in the revised spec and record the reason in a normal note.
+- **Never edit a `Report back` or `Review` note**, or another agent's note.
+- **The Triage spec, acceptance criteria included, is frozen once work has started** (a `Report back` note exists). The one exception: the user explicitly directs you to revise it. Quote the user's ruling and its date in the revised spec and record the reason in a normal note.
 - **Name other issues by their tracker id/link**, never by a local file path.
 - Ask the user before closing or duplicating an issue, splitting one into new issues, or widening its scope. Other preparation updates are made directly.
 

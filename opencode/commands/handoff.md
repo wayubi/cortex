@@ -5,7 +5,7 @@ description: Write or update a handoff document so the work can be continued in 
 Write or update a handoff document for the work in this session, so that a new session with none of this conversation can continue it. Topic or path given by the user, if any: $ARGUMENTS
 
 Where:
-- If a handoff document for this topic already exists, update it in place; do not start a second one. Search the project's planning and docs folders for it.
+- If a handoff document for this topic already exists, update it in place; do not start a second one. Search the project's planning and docs folders for it. These are often git-ignored (`docs/sessions/` in particular), and file search skips ignored files: list the folders with `ls` or `find` before concluding there is none.
 - Otherwise put it in the project's `docs/sessions/` folder if it has one, named `YYYY-MM-DD-handoff-<topic>.md`; else where the project keeps planning documents (an existing folder such as `docs/`, `plans/` or `notes/`), named `handoff-<topic>.md`. If the project has no such folder, ask the user where it should go.
 
 Contents, in this order:

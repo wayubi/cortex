@@ -18,9 +18,9 @@ tracker").
   | Agent | Kind | Model | Job |
   |---|---|---|---|
   | triage | primary, `/triage` | groot (GPU, fast) | writes, groups and ranks work orders |
-  | engineer | primary, `/implement` | inkling (slow reader: minutes before it starts) | plans, briefs coders, checks, loops with the auditor |
+  | engineer | primary, `/implement` | inkling (poly-strata) | plans, briefs coders, checks, loops with the auditor |
   | coder, scout | subagents | groot | make the changes; search |
-  | advisor, reviewer | subagents | nail-qwen | check against the documents; check the code |
+  | advisor, reviewer | subagents | qwen-4 (advisor), nail-qwen (reviewer) | check against the documents; check the code |
   | auditor | subagent, or `/audit` | cyber-tiel-coder | audits the work order; commits accepted work |
 
 ## Steps
@@ -42,7 +42,7 @@ tracker").
 1. `/new`, then `/implement work-order-NNNNNN`: the top-ranked one in `triage.md` whose predecessors
    are resolved.
 2. Leave it to run. It goes through, on its own:
-   - reading the work order and the code (minutes, on inkling);
+   - reading the work order and the code (on inkling);
    - **coder batches** on groot, one coder per file; dependent work in a later batch;
    - its own quick checks, then the **advisor** until it passes, then the **reviewer**;
    - writing `Report back, round N` into the work order;

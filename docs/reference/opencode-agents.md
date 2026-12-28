@@ -32,12 +32,12 @@ machine-specific skills) stays in the config volume.
 
 | File | Kind | Model | What |
 |---|---|---|---|
-| `agents/engineer.md` | primary | inkling-2-mini-q4-96k-think-loopgpu | plans, has coders write the bulk of the code and makes the surgical edits itself, quick-checks their work, then advisor until PASS, then reviewer, then (work orders) auditor until accepted |
+| `agents/engineer.md` | primary | inkling-2-mini-q4-128k-strata-think | plans, has coders write the bulk of the code and makes the surgical edits itself, quick-checks their work, then advisor until PASS, then reviewer, then (work orders) auditor until accepted |
 | `agents/coder.md` | subagent | groot-19b-a3b-iq3m-128k-think-coder | makes file changes (code, data, documents) from a complete brief; only the named files |
 | `agents/scout.md` | subagent | groot (same entry) | read-only search; answers with `path:line` evidence |
 | `agents/vision.md` | subagent | gemma-4-12b-q4-64k-vision | reads images for the text-only agents |
-| `agents/advisor.md` | subagent | nail-qwen3.6-35b-a3b-q4-128k-think-coder | checks work and plans against the source documents; verdict `PASS` / `NOT PASSED` / `CAN'T VERIFY` |
-| `agents/reviewer.md` | subagent | nail-qwen (same entry) | reviews the code changes for defects |
+| `agents/advisor.md` | subagent | qwen-4-35b-a3b-q4-128k-strata-think | checks work and plans against the source documents; verdict `PASS` / `NOT PASSED` / `CAN'T VERIFY` |
+| `agents/reviewer.md` | subagent | nail-qwen3.6-35b-a3b-q4-128k-think-coder | reviews the code changes for defects |
 | `agents/triage.md` | primary | groot-19b-a3b-iq3m-128k-think-coder | triages issues into ranked work orders and keeps the triage index |
 | `agents/auditor.md` | subagent | cyber-tiel-coder-35b-a3b-q4-128k-think-coder | audits a finished work order: accepted and committed, returned, amended, or needs the user |
 | `commands/implement.md` | `/implement <work order, issue or task>` | | the engineer implements it; a work order or issue ends with the auditor |
@@ -140,17 +140,17 @@ other model.
 
 ## Why it is built this way
 
-- **Batches.** Each delegation swaps the engineer's model out and the coders' in, and back. The slot
-  cache restores the engineer's processed conversation after a swap (measured on groot: ~9 s
-  instead of re-reading ~51K tokens; it matters more on inkling, which reads ~90 tokens/s), but every
-  swap is still a load each way, and only one conversation per model survives a swap. Subagents
-  sharing a model in one batch take turns in a single slot without re-reading: llama.cpp's RAM
-  prompt cache (`--cache-ram`) keeps each one's prompt (measured on mellum: 21 tokens re-processed
-  instead of 19K). One batch per stage means one wake-up instead of one per task.
+- **Batches.** Each delegation swaps the engineer's model out and the coders' in, and back. The
+  engineer runs on poly-strata, which has no slot cache, so after every swap back it loads and then
+  processes its whole conversation again (at the benched 656 tokens/s, about 75 s for 50K tokens,
+  computed; the swap itself is unmeasured). Subagents sharing a model in one batch take turns in a
+  single slot without re-reading: llama.cpp's RAM prompt cache (`--cache-ram`) keeps each one's
+  prompt (measured on mellum: 21 tokens re-processed instead of 19K). One batch per stage means one
+  wake-up instead of one per task.
 - **One model per message.** Mixing models in one message swaps between requests. Coder + scout
-  share groot; vision goes alone; advisor and reviewer share nail-qwen but are called one at a
-  time. Two differently named models.ini entries swap even with the same weights, so agents that
-  share a model use the identical entry name.
+  share groot; vision, advisor, reviewer and auditor each have their own entry. Two differently
+  named models.ini entries swap even with the same weights, so agents that share a model use the
+  identical entry name.
 - **The engineer's model differs from every subagent's**; the batching rules assume each
   subagent call is a swap away from it.
 - **Coders write the bulk of the code, even in one file; the engineer makes the surgical edits.**
@@ -210,18 +210,18 @@ other model.
   such jobs (cortex URLs, `/v1/chat/completions`, an LLM client, a model setting; unknown = treat as
   one), runs them in one blocking call, and takes no turns or subagent calls until they end.
   Bot-marked scripts may be held up to `HUMAN_HOLD` (120 s) after its last request; that is expected.
-- **Inkling as engineer** (inkling-2-mini 96k, the user's choice on 2026-11-27; groot before).
-  Benched at 21 t/s decode and 90 t/s prefill, CPU-resident: a fresh session that reads ~50K tokens
-  spends ~10 min reading, and the slot cache saves it from repeating that after each subagent swap.
-  It differs from every subagent's model, which the batching rules assume. Its planning quality as
-  engineer is unmeasured. groot (61 / 1453 t/s, GPU) was the previous choice: fastest
+- **Inkling as engineer** (inkling-2-mini, the user's choice on 2026-11-27; groot before). Now the
+  poly-strata 128k entry: benched 2026-12-23 at 49.9 t/s decode and 656 t/s prefill. A fresh session
+  that reads ~50K tokens spends about 75 s reading (computed), and repeats that after each subagent
+  swap. It differs from every subagent's model, which the batching rules assume. Its planning quality
+  as engineer is unmeasured. groot (61 / 1453 t/s, GPU) was the previous choice: fastest
   large-context model, 1 of 2 right on a hard benchmark.
 - **The engineer does not commit or push** unless asked or the documents require it; work orders are committed by the auditor.
 - **Triage and audit are separate agents.** Triage is many-to-many (every open issue, grouping,
   ranking) and needs a fast large-context model: groot (61 / 1453 t/s, on the GPU, proven at tool
   use; 2026-11-27). Its hardest job is a complete work order with an exact checklist, which keeps
   the audit mostly mechanical. The audit is one work order in depth, on a model different from the
-  builder (inkling) and the checkers (nail-qwen) so it does not share their blind spots:
+  builder (inkling) and the checkers (qwen-4, nail-qwen) so it does not share their blind spots:
   cyber-tiel-coder 128k (37.4 / 1161 t/s; the user's choice, 2026-11-27; its judgement unmeasured).
 - **The auditor is a subagent the builder calls, and stays independent.** The engineer passes only
   the work order's path; the auditor treats anything else it is told as a claim, reads the record
@@ -284,7 +284,6 @@ copy it out before reading. The openresty log shows the swaps:
 - `doom_loop: deny` stops a subagent that repeats a failing call, and after how many.
 - `/implement` leaves the session on the engineer afterwards, or only that one message.
 - A `/model` choice on the engineer persists across Tab switches.
-- The RAM prompt cache keeps several conversations on nail-qwen as it does on mellum.
 - The shell tool's maximum timeout (the cortex-job rule depends on it).
 - The triage agent on groot: whether its work orders are complete enough for the builder, the
   grouping and ranking quality of `/triage`, whether it keeps to tracker records with the edit tool
@@ -297,8 +296,9 @@ copy it out before reading. The openresty log shows the swaps:
 
 ### Models
 
-- **The checkers' model is benched, not yet judged.** The nail-qwen 128k entry has a bench record
-  (38 t/s decode, 1258 t/s prefill, CPU-resident; benched on the build before b12785). Try advisor
+- **The checkers' models are benched, not yet judged.** The advisor's qwen-4 poly-strata entry:
+  75 t/s decode, 2167 t/s prefill (2026-12-23). The reviewer's nail-qwen 128k entry: 38 t/s decode,
+  1258 t/s prefill, CPU-resident (benched on the build before b12785). Try advisor
   candidates on a past review with known findings (give a candidate the
   state before the review and count the findings it catches). On the evidence so far the qwen-3.6-35B
   family is mixed as a reviewer: nail-qwen reviewed 2/2 right on an easier benchmark but passed a

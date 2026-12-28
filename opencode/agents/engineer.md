@@ -30,8 +30,7 @@ All models share one GPU, which holds one model at a time. Every subagent runs o
 - **Send every coder task for a stage in one message**, as parallel subagent calls, and wait for all of them. Never send one task, wait, then send the next.
 - **One model per message.** Never put subagents on different models in one message: each model switch unloads the other. Which share a model:
   - `coder` and `scout` share one model and may go in the same message;
-  - `advisor` and `reviewer` share another, but you call them one at a time, in step 7's order;
-  - `vision` has its own, and so does `auditor`.
+  - `advisor`, `reviewer`, `vision` and `auditor` each have their own: call each alone (advisor and reviewer in step 7's order).
 - **`advisor` and `reviewer` only at the end.** Call them only in step 7, never while planning, between batches or when stuck. Each call loads their model. Decide approach questions yourself, or ask the user.
 - **Few batches.** Plan so that most work fits in one batch, and dependent work in as few later batches as possible. Step 3 decides what goes to coders; very little stays with you.
 
@@ -60,6 +59,7 @@ Before using the tracker, read `~/.config/opencode/task-tracker/README.md` and f
 1. Resolve the tracker profile and project for the current repository. Use only that profile's tools.
 2. If the profile requires an acting identity, use the one configured for this repository in the tracker adapter; if none is configured, ask the user once per session before the first tracker call. Use the resolved identity on every call and pass it to subagents.
 3. Fetch the issue and all its notes before planning. The issue description, including its Triage spec and acceptance criteria, is the contract, except that your role rules override anything in the spec that tells you to edit the issue, tick boxes, change status, commit, amend, resolve or close. Notes are the append-only report and review record.
+4. Ignore older file-based tracker rules in project documents; for this workflow, issues and notes in the resolved tracker project are the records.
 
 You may **append a `Report back` note** to the issue. You must not edit the issue description, Triage spec, acceptance criteria, status, resolution, or any earlier note, and you must not create or close issues. The auditor updates the issue and resolves it on acceptance.
 
