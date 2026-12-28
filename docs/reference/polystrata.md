@@ -112,3 +112,19 @@ between runs, so it is not loaded. PolyStrata's other Qwen4 file (`terminal/data
 Not done when these were measured: tuning of `kv`, threads or `engine-args`, the persisted expert profile, and slot saving
 across model swaps. `bench.sh all` now covers all but the last; it has not been run on the real engine yet. The earlier
 bench's check that greedy output matched across `prompt-batch` values is no longer made.
+
+**Slot saving across swaps.** The pinned server has llama-server's `POST /slots/0?action=save|restore` when its run config
+names a `slot_save_path`, so `router.py` sets it to `/slot-cache` (a tmpfs) and the coordinator saves and restores as it
+does for llama.cpp. A session file holds the conversation's cache rows and its last checkpoints, and is bound to the
+engine version, the model files and the KV format (not the drafter). A save needs the file plus 4 GiB free.
+
+Measured 2026-12-28 through openresty on the pinned engine, a real next turn after a swap (the earlier reply added,
+then a new question), against the same request sent with `X-Cortex-No-Slot-Cache`:
+
+| Entry | Prompt read after restore | without | First token (load included) | without | File | Save / restore |
+|---|---|---|---|---|---|---|
+| inkling-2-mini q4 128k | 67 of 59470 tokens, 1.6 s | 81.6 s | 20 s | 99 s | 1255 MiB at 59.6K tokens | 0.9 / 0.8 s |
+| qwen-4-35b q4 128k | 104 of 48078 tokens, 0.7 s | 24.7 s | 27 s | 42 s | 923 MiB at 48K tokens | 0.7 / 0.6 s |
+
+One run each. Qwen4's DFlash2 drafter kept working after a restore (65.1 t/s, 65.2 without). A request cancelled while
+generating still saved, and the same prompt after a swap read 1 of 19115 tokens.

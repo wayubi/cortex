@@ -11,6 +11,10 @@ loaded model:
   POST /models/load {"model"}     start the server; status is `loading` until /health says loaded
   POST /models/unload {"model"}   stop it and return once server and engine are gone (VRAM freed)
   GET  /slots                     the server's slots, [] when it has none
+  POST /slots/0?action=save|restore {"model", "filename"}
+                                  the loaded model's conversation, to or from a file in SLOT_CACHE_DIR (the
+                                  coordinator calls it around a model swap); 409 unless that model is loaded,
+                                  since a slot call must never load or evict one. No such folder: no slot files
   the inference paths (PROXY)     proxied; the model comes from the JSON body (`model`) or `?model=`;
                                   an unloaded model is loaded first. Nothing else is forwarded: the
                                   server's own load/unload API would bypass the coordinator.
@@ -59,6 +63,11 @@ PORT = int(os.environ.get("PORT", "8080"))
 CHILD = ("127.0.0.1", int(os.environ.get("CHILD_PORT", "8090")))
 LOAD_TIMEOUT = int(os.environ.get("LOAD_TIMEOUT", "900"))
 STOP_TIMEOUT = 60
+# Saved conversations (a tmpfs in compose). Pruned before each save, as llama-cpp/slot-cache-entrypoint.sh does for
+# the llama.cpp routers. The engine refuses a save unless the file plus 4 GiB fits in what is free.
+SLOT_DIR = os.environ.get("SLOT_CACHE_DIR", "/slot-cache")
+SLOT_TTL = int(os.environ.get("SLOT_CACHE_TTL_MIN", "120")) * 60
+SLOT_KEEP = int(os.environ.get("SLOT_CACHE_KEEP_GB", "8")) << 30
 KEYS = {"hf", "hf-file", "ple-gguf", "arch", "ctx-size", "kv", "threads", "prompt-batch", "engine-args",
         "temp", "top-k", "top-p", "min-p", "presence-penalty", "reasoning", "reasoning-effort", "drafter",
         "lookup", "window", "mtp-window", "leviathan", "expert-profile"}
@@ -171,6 +180,23 @@ def tuning_args(p, engine_args, model_file):
     return args
 
 
+def prune_slots():
+    """Drop what a cut-off save left, files past the TTL, then the oldest while above the cap."""
+    try:
+        entries = [(e.stat().st_mtime, e.stat().st_size, e.path) for e in os.scandir(SLOT_DIR) if e.is_file()]
+    except OSError:
+        return
+    entries.sort()
+    used = sum(size for _, size, _ in entries)
+    for mtime, size, path in entries:
+        if path.endswith(".part") or time.time() - mtime > SLOT_TTL or used > SLOT_KEEP:
+            try:
+                os.remove(path)
+                used -= size
+            except OSError as e:
+                log(f"slot cache: {e}")
+
+
 def drafters():
     """The drafter list, read each time: the bench adds to it while the router runs."""
     try:
@@ -274,6 +300,8 @@ class Model:
                "log": self.log_path(), "sampling": sampling}
         if p.get("arch"):
             cfg["arch"] = p["arch"]
+        if os.path.isdir(SLOT_DIR):
+            cfg["slot_save_path"] = SLOT_DIR
         if p.get("reasoning", "").lower() == "off":
             cfg["reasoning_effort"] = "none"
         elif p.get("reasoning-effort"):
@@ -482,6 +510,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (ValueError, AttributeError):
                 name = None
         name = name or dict(p.partition("=")[::2] for p in query.split("&") if p).get("model")
+        if method == "POST" and path == "/slots/0":
+            return self.slot(data, name)
         if path not in PROXY.get(method, ()):
             return self.err(404, f"{method} {path} is not served")
         if method == "GET" and path == "/slots":
@@ -497,6 +527,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not ROUTER.wait_loaded(name):
                 return self.err(503, f"model '{name}' failed to load: {m.why or 'see the router log'}")
         return self.proxy(method, data, m)
+
+    def slot(self, data, name):
+        """Forward a save or restore to the server of the loaded model, and to no other."""
+        if name not in ROUTER.models:
+            return self.err(404 if name else 400, f"model '{name}' not found" if name else "no model named")
+        m = ROUTER.models[name]
+        if m.state != "loaded":
+            return self.err(409, f"model '{name}' is not loaded")
+        if "action=save" in self.path:
+            prune_slots()
+        return self.proxy("POST", data, m)
 
     def proxy(self, method, data, m):
         if m is None:   # /slots: whatever the resident engine reports, [] without one

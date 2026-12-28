@@ -30,10 +30,11 @@ local TARGET = { ["11434"] = "ollama", ["8080"] = "llama_cpp", ["5002"] = "nllb"
 -- so a name must be unique across all of them. Adding a router is one line
 -- here plus its compose service and ini mount (see AGENTS.md).
 --
--- slot_cache: the router's build writes context checkpoints into slot files
--- (upstream PR #26004) and the router has the /slot-cache tmpfs and
--- `slot-save-path`, so the coordinator saves a model's slot before unloading
--- it and restores it after the next load (see AGENTS.md, slot cache).
+-- slot_cache: the router writes slot files that can be reused and has the
+-- /slot-cache tmpfs (a llama.cpp build with context checkpoints in them,
+-- upstream PR #26004, plus `slot-save-path`; or poly-strata), so the
+-- coordinator saves a model's slot before unloading it and restores it after
+-- the next load (see AGENTS.md, slot cache).
 -- Without checkpoints a restored slot is not reused, so leave it false.
 M.ROUTERS = {
     { key = "llama_cpp",       host = "llama-cpp", slot_cache = true },
@@ -47,8 +48,9 @@ M.ROUTERS = {
     { key = "inkling_llama_cpp", host = "inkling-llama-cpp", ini = "/etc/nginx/inkling-models.ini",
       slot_cache = true },
     -- PolyStrata (simplexai-labs/PolyStrata): not llama.cpp. One server process per model behind
-    -- poly-strata/router.py, which speaks the router API. No slot files, so no slot cache.
-    { key = "poly_strata", host = "poly-strata", ini = "/etc/nginx/poly-strata-models.ini" },
+    -- poly-strata/router.py, which speaks the router API and forwards slot save/restore.
+    { key = "poly_strata", host = "poly-strata", ini = "/etc/nginx/poly-strata-models.ini",
+      slot_cache = true },
 }
 M.ROUTER = {}
 for _, r in ipairs(M.ROUTERS) do
@@ -56,7 +58,7 @@ for _, r in ipairs(M.ROUTERS) do
 end
 
 -- Slot cache: keep a model's processed prompt across model swaps. Before the
--- coordinator unloads a llama.cpp model it saves slot 0 (KV cache + context
+-- coordinator unloads a router's model it saves slot 0 (KV cache + context
 -- checkpoints) to the router's /slot-cache tmpfs; after the model is loaded
 -- again it restores it, so the next request processes only its new tokens.
 -- Every failure only logs and falls back to a full prompt. false = off.

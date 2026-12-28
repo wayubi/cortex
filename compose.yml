@@ -281,8 +281,15 @@ services:
       - ./poly-strata/drafters.json:/drafters.json:ro
       - poly-strata_profiles:/var/lib/poly-strata/profiles
       - /opt/cortex-models:/opt/cortex-models:ro
+    # Saved conversations of unloaded models (see AGENTS.md, slot cache). A save is ~22 KB
+    # a token (1.3 GB at 59K), so ~3 GB at 128K. 20g: 8 GB kept, plus one save, plus the 4 GiB the engine
+    # insists stays free, with room to spare.
+    tmpfs:
+      - /slot-cache:size=20g
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
+      - SLOT_CACHE_TTL_MIN=120
+      - SLOT_CACHE_KEEP_GB=8
     ulimits:
       memlock:
         soft: -1

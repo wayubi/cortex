@@ -143,9 +143,9 @@ other model.
 ## Why it is built this way
 
 - **Batches.** Each delegation swaps the engineer's model out and the coders' in, and back. The
-  engineer runs on poly-strata, which has no slot cache, so after every swap back it loads and then
-  processes its whole conversation again (at the benched 656 tokens/s, about 75 s for 50K tokens,
-  computed; the swap itself is unmeasured). Subagents sharing a model in one batch take turns in a
+  coordinator saves the evicted model's conversation and restores it after the next load (poly-strata
+  included), so the engineer reads only what is new (measured 2026-12-28 on the inkling entry: 67 of 59470
+  tokens, 1.6 s instead of 82 s; `polystrata.md`). Subagents sharing a model in one batch take turns in a
   single slot without re-reading: llama.cpp's RAM prompt cache (`--cache-ram`) keeps each one's
   prompt (measured on mellum: 21 tokens re-processed instead of 19K). One batch per stage means one
   wake-up instead of one per task.
@@ -216,8 +216,8 @@ other model.
   Bot-marked scripts may be held up to `HUMAN_HOLD` (120 s) after its last request; that is expected.
 - **Inkling as engineer** (inkling-2-mini, the user's choice on 2026-11-27; groot before). Now the
   poly-strata 128k entry: benched 2026-12-23 at 49.9 t/s decode and 656 t/s prefill. A fresh session
-  that reads ~50K tokens spends about 75 s reading (computed), and repeats that after each subagent
-  swap. It differs from every subagent's model, which the batching rules assume. Its planning quality
+  that reads ~50K tokens spends about 75 s reading (computed); the slot cache spares it that after
+  each subagent swap. It differs from every subagent's model, which the batching rules assume. Its planning quality
   as engineer is unmeasured. groot (61 / 1453 t/s, GPU) was the previous choice: fastest
   large-context model, 1 of 2 right on a hard benchmark.
 - **The engineer does not commit or push** unless asked or the documents require it; work orders are committed by the auditor.

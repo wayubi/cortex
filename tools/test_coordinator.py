@@ -524,6 +524,21 @@ def scenario_slot_cache_saves_and_restores(stack):
     settle(stack)
 
 
+def scenario_slot_cache_poly_strata(stack):
+    print("slot cache: PolyStrata models are saved and restored, between two of them and across routers")
+    reset_mocks(stack)
+    call(stack, "m-strata")
+    call(stack, "m-strata2")
+    call(stack, "m-strata")    # poly -> poly, back
+    call(stack, "m-a")
+    call(stack, "m-strata")    # poly -> llama.cpp -> poly
+    ev = events(stack, "smock", "poly_strata")
+    check("saved before each unload", ev.count(("save", "m-strata")) == 2 and ("save", "m-strata2") in ev
+          and ev.index(("save", "m-strata")) < ev.index(("unload", "m-strata")), ev)
+    check("restored on each return", ev.count(("restore", "m-strata")) == 2, ev)
+    settle(stack)
+
+
 def scenario_slot_cache_failures_never_block(stack):
     print("slot cache: a failed or slow save, and a missing file, never block the switch")
     reset_mocks(stack)
@@ -627,6 +642,7 @@ def main():
                    scenario_mixed_routers_concurrently,
                    scenario_fresh_state_unloads_what_is_resident,
                    scenario_slot_cache_saves_and_restores,
+                   scenario_slot_cache_poly_strata,
                    scenario_slot_cache_failures_never_block,
                    scenario_slot_cache_skip_header_and_other_backends,
                    scenario_slot_cache_waiter_during_restore,

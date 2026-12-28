@@ -82,8 +82,8 @@ router that serves it; a router that is down only drops its own models.
   its new tokens (measured: 30 tokens instead of 51K; save/restore 0.1–0.4 s). The router takes the
   model from the JSON body (`{"model","filename"}`) and answers chunked. Any failure only logs
   `slot-cache: …` and the request processes its full prompt. Settings in `cortex.lua`: `SLOT_CACHE`,
-  the timeouts, and `slot_cache = true` per router, only for a build that writes context checkpoints
-  into slot files (without them a restored slot is not reused). `bench.sh` sends
+  the timeouts, and `slot_cache = true` per router, only where a restored slot is reused (a llama.cpp
+  build that writes context checkpoints into slot files, and `poly-strata`). `bench.sh` sends
   `X-Cortex-No-Slot-Cache` so a measurement never reads a restored cache. Each router has a capped
   tmpfs at `/slot-cache` (emptied on every container start, so a file never outlives a `models.ini`
   change) and `slot-save-path = /slot-cache` in its `[*]`; `llama-cpp/slot-cache-entrypoint.sh`
@@ -144,7 +144,9 @@ top-level `external: true`) and must exist before `up`.
 
 **poly-strata** (not llama.cpp): `poly-strata/models.ini` keys are `router.py`'s (its header lists them; an unknown key
 fails the load, so a llama-server key does not silently do nothing). One engine at a time; loading a model unloads the
-resident one. `slot_cache` is off. Build: `docker compose --profile build build poly-strata-build` (pinned commit in
+resident one. Slot cache: `router.py` forwards `POST /slots/0?action=save|restore` to the loaded model's server (409 for any
+other model: it never loads one for a slot call) and prunes `/slot-cache` itself before each save. The engine refuses a
+save unless the file plus 4 GiB is free there, so size the tmpfs for that. Build: `docker compose --profile build build poly-strata-build` (pinned commit in
 `compose.yml`, CUDA version in `poly-strata/Dockerfile`; the engine is compiled for the build machine's CPU).
 `tools/bench.sh all <entry>` tunes one knob at a time in alternating rounds (`tools/strata_bench.py`): the `drafter`
 (none, Qwen4's built-in MTP, or an external one from `poly-strata/drafters.json`, which it fills from PolyStrata's
