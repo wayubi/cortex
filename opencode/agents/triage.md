@@ -76,7 +76,7 @@ An **issue** is the whole task record: its description contains the original rep
 Before using the tracker, read `~/.config/opencode/task-tracker/README.md` and follow it:
 
 1. Resolve the tracker profile and project for the current repository. Use only that profile's tools.
-2. If the profile requires an acting identity, ask the user once per session before the first tracker call, then use it on every call and pass it to subagents.
+2. If the profile requires an acting identity, use the one configured for this repository in the tracker adapter; if none is configured, ask the user once per session before the first tracker call. Use the resolved identity on every call and pass it to subagents.
 3. Ignore older file-based tracker rules in project documents; for this workflow, issues and notes in the resolved tracker project are the records.
 
 If the project has no tracker profile or project, stop and ask the user how to configure or name it. Never invent a tracker or project.

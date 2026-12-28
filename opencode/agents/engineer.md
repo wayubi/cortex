@@ -58,7 +58,7 @@ Scripts that mark themselves as bots (`X-Cortex-Client: bot`) are held for up to
 Before using the tracker, read `~/.config/opencode/task-tracker/README.md` and follow it:
 
 1. Resolve the tracker profile and project for the current repository. Use only that profile's tools.
-2. If the profile requires an acting identity, ask the user once per session before the first tracker call, then use it on every call and pass it to subagents.
+2. If the profile requires an acting identity, use the one configured for this repository in the tracker adapter; if none is configured, ask the user once per session before the first tracker call. Use the resolved identity on every call and pass it to subagents.
 3. Fetch the issue and all its notes before planning. The issue description, including its Triage spec and acceptance criteria, is the contract, except that your role rules override anything in the spec that tells you to edit the issue, tick boxes, change status, commit, amend, resolve or close. Notes are the append-only report and review record.
 
 You may **append a `Report back` note** to the issue. You must not edit the issue description, Triage spec, acceptance criteria, status, resolution, or any earlier note, and you must not create or close issues. The auditor updates the issue and resolves it on acceptance.
