@@ -20,7 +20,7 @@ tracker").
   | triage | primary, `/triage` | groot (GPU, fast) | writes, groups and ranks work orders |
   | engineer | primary, `/implement` | inkling (poly-strata) | plans, briefs coders, checks, loops with the auditor |
   | coder, scout | subagents | groot | make the changes; search |
-  | advisor, reviewer | subagents | qwen-4 (advisor), nail-qwen (reviewer) | check against the documents; check the code |
+  | advisor, reviewer | subagents | nail-qwen | check against the documents; check the code |
   | auditor | subagent, or `/audit` | cyber-tiel-coder | audits the work order; commits accepted work |
 
 ## Steps

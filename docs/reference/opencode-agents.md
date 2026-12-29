@@ -36,7 +36,7 @@ machine-specific skills) stays in the config volume.
 | `agents/coder.md` | subagent | groot-19b-a3b-iq3m-128k-think-coder | makes file changes (code, data, documents) from a complete brief; only the named files |
 | `agents/scout.md` | subagent | groot (same entry) | read-only search; answers with `path:line` evidence |
 | `agents/vision.md` | subagent | gemma-4-12b-q4-64k-vision | reads images for the text-only agents |
-| `agents/advisor.md` | subagent | qwen-4-35b-a3b-q4-128k-strata-think | checks work and plans against the source documents; verdict `PASS` / `NOT PASSED` / `CAN'T VERIFY` |
+| `agents/advisor.md` | subagent | nail-qwen3.6-35b-a3b-q4-128k-think-coder | checks work and plans against the source documents; verdict `PASS` / `NOT PASSED` / `CAN'T VERIFY` |
 | `agents/reviewer.md` | subagent | nail-qwen3.6-35b-a3b-q4-128k-think-coder | reviews the code changes for defects |
 | `agents/triage.md` | primary | groot-19b-a3b-iq3m-128k-think-coder | triages issues into ranked work orders and keeps the triage index |
 | `agents/auditor.md` | subagent | cyber-tiel-coder-35b-a3b-q4-128k-think-coder | audits a finished work order: accepted and committed, returned, amended, or needs the user |
@@ -150,7 +150,7 @@ other model.
   prompt (measured on mellum: 21 tokens re-processed instead of 19K). One batch per stage means one
   wake-up instead of one per task.
 - **One model per message.** Mixing models in one message swaps between requests. Coder + scout
-  share groot; vision, advisor, reviewer and auditor each have their own entry. Two differently
+  share groot, and advisor + reviewer share nail-qwen; vision and auditor each have their own entry. Two differently
   named models.ini entries swap even with the same weights, so agents that share a model use the
   identical entry name.
 - **The engineer's model differs from every subagent's**; the batching rules assume each
@@ -225,7 +225,7 @@ other model.
   ranking) and needs a fast large-context model: groot (61 / 1453 t/s, on the GPU, proven at tool
   use; 2026-11-27). Its hardest job is a complete work order with an exact checklist, which keeps
   the audit mostly mechanical. The audit is one work order in depth, on a model different from the
-  builder (inkling) and the checkers (qwen-4, nail-qwen) so it does not share their blind spots:
+  builder (inkling) and the checkers (nail-qwen) so it does not share their blind spots:
   cyber-tiel-coder 128k (37.4 / 1161 t/s; the user's choice, 2026-11-27; its judgement unmeasured).
 - **The auditor is a subagent the builder calls, and stays independent.** The engineer passes only
   the work order's path; the auditor treats anything else it is told as a claim, reads the record
@@ -300,13 +300,14 @@ copy it out before reading. The openresty log shows the swaps:
 
 ### Models
 
-- **The checkers' models are benched, not yet judged.** The advisor's qwen-4 poly-strata entry:
-  75 t/s decode, 2167 t/s prefill (2026-12-23). The reviewer's nail-qwen 128k entry: 38 t/s decode,
-  1258 t/s prefill, CPU-resident (benched on the build before b12785). Try advisor
-  candidates on a past review with known findings (give a candidate the
-  state before the review and count the findings it catches). On the evidence so far the qwen-3.6-35B
-  family is mixed as a reviewer: nail-qwen reviewed 2/2 right on an easier benchmark but passed a
-  wrong fix on a hard one.
+- **The checkers' model is benched, not yet judged.** Advisor and reviewer both run the nail-qwen
+  128k entry, so they may share blind spots: 38 t/s decode, 1258 t/s prefill, CPU-resident (benched
+  on the build before b12785). The advisor ran on the qwen-4 poly-strata entry until 2026-12-29: on
+  audit reviews it wrote hundreds of thousands of tokens and often hit the engine's thinking limit,
+  also at temp 0.6, and one PASS missed a defect the reviewer then found. Try advisor candidates on a
+  past review with known findings (give a candidate the state before the review and count the findings
+  it catches). On the evidence so far the qwen-3.6-35B family is mixed as a reviewer: nail-qwen
+  reviewed 2/2 right on an easier benchmark but passed a wrong fix on a hard one.
 - **Advisor alternative:** gpt-oss-20b 128k-think-high (faster, a different family). Quality
   unmeasured, and it crashed in a benchmark on b10622 (cortex could not parse a reply: "does not
   match the expected peg-native format"); re-test on b12785.

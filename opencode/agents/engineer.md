@@ -33,7 +33,8 @@ All models share one GPU, which holds one model at a time. Every subagent runs o
 - **Send every coder task for a stage in one message**, as parallel subagent calls, and wait for all of them. Never send one task, wait, then send the next.
 - **One model per message.** Never put subagents on different models in one message: each model switch unloads the other. Which share a model:
   - `coder` and `scout` share one model and may go in the same message;
-  - `advisor`, `reviewer`, `vision` and `auditor` each have their own: call each alone (advisor and reviewer in step 7's order).
+  - `advisor` and `reviewer` share one model: still call them one at a time, in step 7's order;
+  - `vision` and `auditor` each have their own: call each alone.
 - **`advisor` and `reviewer` only at the end.** Call them only in step 7, never while planning, between batches or when stuck. Each call loads their model. Decide approach questions yourself, or ask the user.
 - **Few batches.** Plan so that most work fits in one batch, and dependent work in as few later batches as possible. Step 3 decides what goes to coders; very little stays with you.
 
