@@ -112,6 +112,7 @@ agent_parse_common_flag() {
         --c)      INSTALL_C=true ;;
         --ruby)   INSTALL_RUBY=true ;;
         --lua)    INSTALL_LUA=true ;;
+        --pascal|--fpc) INSTALL_PASCAL=true; PASCAL_ASKED=true ;;
         --strict) STRICT=true ;;
         *) return 1 ;;
     esac
@@ -580,6 +581,24 @@ agent_install_lua() {
     fi
 }
 
+agent_install_pascal() {
+    agent_step "Pascal tooling"
+    if ${IS_ALPINE}; then
+        # --all only skips it, so that --all --strict still finishes
+        if [ "${PASCAL_ASKED:-false}" = "true" ]; then
+            agent_fail "unavailable: Free Pascal (no Alpine package)"
+        else
+            echo "  skipped: Alpine has no Free Pascal package"
+        fi
+    elif ${IS_ARCH}; then
+        agent_install_pkgs fpc
+    else
+        # libc6-dev and gcc hold the C startup files fpc links programs against
+        agent_install_pkgs fp-compiler fp-units-rtl fp-units-base fp-units-fcl \
+            fp-units-db fp-units-net libc6-dev gcc
+    fi
+}
+
 agent_install_requested_toolkits() {
     [ "${INSTALL_BUILD:-false}" = "true" ] && agent_install_build_toolchain
     [ "${INSTALL_PYTHON:-false}" = "true" ] && agent_install_python
@@ -593,6 +612,7 @@ agent_install_requested_toolkits() {
     [ "${INSTALL_C:-false}" = "true" ] && agent_install_c
     [ "${INSTALL_RUBY:-false}" = "true" ] && agent_install_ruby
     [ "${INSTALL_LUA:-false}" = "true" ] && agent_install_lua
+    [ "${INSTALL_PASCAL:-false}" = "true" ] && agent_install_pascal
 }
 
 agent_cleanup() {

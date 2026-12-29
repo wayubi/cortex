@@ -25,6 +25,7 @@
 #   --c       clangd, clang-tidy/format, cppcheck, gdb, valgrind
 #   --ruby    Ruby, rubocop and ruby-lsp
 #   --lua     Lua, lua-language-server, luacheck and stylua
+#   --pascal  Free Pascal compiler and units (also --fpc; not on Alpine)
 #
 #   --strict  Abort on the first failure (default: best-effort)
 #   -h, --help
@@ -49,6 +50,8 @@ INSTALL_RUST=false
 INSTALL_C=false
 INSTALL_RUBY=false
 INSTALL_LUA=false
+INSTALL_PASCAL=false
+PASCAL_ASKED=false
 NO_TOOLKITS=false
 NO_MODELS=false
 STRICT=false
@@ -82,6 +85,7 @@ Toolkits:
   --c       clangd, clang-tidy/format, cppcheck, gdb, valgrind
   --ruby    Ruby, rubocop and ruby-lsp
   --lua     Lua, lua-language-server, luacheck and stylua
+  --pascal  Free Pascal compiler and units (also --fpc; not on Alpine)
 
   --strict  Abort on the first failure (default: best-effort)
   -h, --help
@@ -173,6 +177,7 @@ while [ $# -gt 0 ]; do
             INSTALL_C=true
             INSTALL_RUBY=true
             INSTALL_LUA=true
+            INSTALL_PASCAL=true
             NO_TOOLKITS=false
             NO_MODELS=false
             ;;
