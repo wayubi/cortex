@@ -1,7 +1,7 @@
 ---
 description: Audits a finished tracked issue. Runs its checks, verifies scope and every acceptance criterion, rules on the builder's questions, and either returns findings or accepts (commits the code and resolves the issue). Give it the issue id, acting identity and repository root; it reads everything else itself. Called by the engineer after the advisor and reviewer pass, or with /audit.
 mode: subagent
-model: cortex-llama-cpp/cyber-tiel-coder-35b-a3b-q4-128k-strata-think-coder
+model: cortex-llama-cpp/cyber-tiel-coder-35b-a3b-q4-128k-think-coder
 permissions:
   - action: edit
     resource: "*"
