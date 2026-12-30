@@ -3,7 +3,7 @@
 # MTP tuning, and full benchmark record. Single script, single scope.
 #
 # Usage:
-#   ./tools/bench.sh                            # interactive: pick models, full suite, confirm
+#   ./tools/bench.sh                            # interactive: pick models, what to run, confirm
 #   ./tools/bench.sh all <models...>            # non-interactive full suite per model
 #   ./tools/bench.sh mtpcheck <models...>       # MTP capability check only (writes spec-type)
 #   ./tools/bench.sh mtpverify <models...>      # MTP-on vs off output check (premise test)
@@ -6999,6 +6999,7 @@ lshow "  Backend: $BACKEND ($INI)"
 case " $NON_LLAMA_BACKENDS " in
   *" $BACKEND "*)
     case "${1:-}" in
+      "") : ;;    # interactive: its own menu below
       fetch|bench|batch|all) [ "$#" -ge 2 ] || { echo "ERROR: name the model(s): tools/bench.sh ${1:-all} <names from $BACKEND/models.ini>"; exit 1; } ;;
       *)
         echo "ERROR: $BACKEND is not a llama.cpp router; bench.sh takes only these commands for it:"
@@ -7034,6 +7035,57 @@ N_MODELS=${#MODEL_NAMES[@]}
 if [ "$N_MODELS" -eq 0 ]; then
   echo "ERROR: no models found in $INI"
   exit 1
+fi
+
+if [ "$#" -eq 0 ] && [[ " $NON_LLAMA_BACKENDS " == *" $BACKEND "* ]]; then
+  # ── Interactive, not llama.cpp: pick models → what to run → confirm ──
+  echo ""
+  echo "=== MODELS ($N_MODELS) ==="
+  for i in $(seq 0 $((N_MODELS - 1))); do
+    NAME=$(model_name "$i")
+    S=$([ -f "$MODELS_DIR/$NAME.json" ] && echo "S" || echo "-")
+    D=$(awk -v s="[$NAME]" '$0 == s {p=1; next} /^\[/ {p=0} p && $1 == "drafter" {print $3}' "$INI")
+    printf "  %3d) [%s] %-56s drafter: %s\n" "$i" "$S" "$NAME" "${D:-unset}"
+  done
+  echo ""
+  echo "  S = stats JSON exists | - = not benched"
+  echo "  Entries that differ only in sampling/reasoning are one family: the first is tuned, the rest copy it."
+  echo ""
+  read -r -p "Select models (numbers, ranges like 1,3,5-8, or 'all'): " MODEL_INPUT
+  MODEL_IDXS=$(expand_selection "$MODEL_INPUT" "$N_MODELS")
+  if [ -z "$MODEL_IDXS" ]; then
+    echo "No models selected."; exit 1
+  fi
+  NAMES=()
+  for i in $MODEL_IDXS; do NAMES+=("$(model_name "$i")"); done
+  echo ""
+  echo "Selected:"
+  for i in $MODEL_IDXS; do echo "  $i) $(model_name "$i")"; done
+
+  echo ""
+  read -r -p "Run? [f]ull tune / [b]atch tune only / [s]peed record only / [d]ownload (default f): " RUN_INPUT
+  case "${RUN_INPUT:-f}" in
+    [fF]*) RUN=all;   PLAN="download → tune every knob (drafter, guessing, threads, prompt-batch); hours per family" ;;
+    [bB]*) RUN=batch; PLAN="download → tune prompt-batch → check a full context" ;;
+    [sS]*) RUN=bench; PLAN="download → record the speeds; changes no setting" ;;
+    [dD]*) RUN=fetch; PLAN="download weights and drafter" ;;
+    *)     echo "Unknown choice: $RUN_INPUT"; exit 1 ;;
+  esac
+
+  FLAGS=("--backend=$BACKEND")
+  if [ "$RUN" != fetch ]; then
+    read -r -p "Inherit values from family parent? [Y/n]: " INHERIT_INPUT
+    case "${INHERIT_INPUT:-Y}" in
+      [nN]|[nN][oO]) FLAGS+=("--no-inherit") ;;
+    esac
+  fi
+
+  echo ""
+  echo "=== PLAN ==="
+  for m in "${NAMES[@]}"; do echo "  $m: $PLAN"; done
+  echo ""
+  confirm "Proceed with this plan?" || { echo "Aborted."; exit 1; }
+  exec "$0" "${FLAGS[@]}" "$RUN" "${NAMES[@]}"
 fi
 
 if [ "$#" -eq 0 ]; then
