@@ -39,7 +39,7 @@ machine-specific skills) stays in the config volume.
 | `agents/advisor.md` | subagent | nail-qwen3.6-35b-a3b-q4-128k-strata-think-coder | checks work and plans against the source documents; verdict `PASS` / `NOT PASSED` / `CAN'T VERIFY` |
 | `agents/reviewer.md` | subagent | nail-qwen3.6-35b-a3b-q4-128k-strata-think-coder | reviews the code changes for defects |
 | `agents/triage.md` | primary | groot-19b-a3b-iq3m-128k-think-coder | triages issues into ranked work orders and keeps the triage index |
-| `agents/auditor.md` | subagent | cyber-tiel-coder-35b-a3b-q4-128k-think-coder | audits a finished work order: accepted and committed, returned, amended, or needs the user |
+| `agents/auditor.md` | subagent | cyber-tiel-coder-35b-a3b-q4-128k-strata-think-coder | audits a finished work order: accepted and committed, returned, amended, or needs the user |
 | `commands/implement.md` | `/implement <work order, issue or task>` | | the engineer implements it; a work order or issue ends with the auditor |
 | `commands/review.md` | `/review [focus]` | | reviewer on uncommitted changes (else branch vs base) |
 | `commands/verify.md` | `/verify [docs / focus]` | | advisor against the source documents |
@@ -311,8 +311,9 @@ copy it out before reading. The openresty log shows the swaps:
 - **Nail and cyber-tiel need `kv = q8_0` on poly-strata.** With `q4_0` a restored slot gave garbage
   (`polystrata.md`), so in the first agent run on them (2026-12-30) the advisor, reviewer and auditor
   all failed: a pass without checking, a loop on one command, a tracker update claimed and never made.
-  With `q8_0` restored turns are correct. The advisor and reviewer run there; the auditor stays on
-  llama.cpp until it has passed its own test. The poly-strata decode / prefill figures above and for
+  With `q8_0` restored turns are correct, and advisor, reviewer and auditor run there. The auditor's
+  own test was two short audits with forced swaps (one correct change accepted and committed, one
+  faulty one returned); a long audit is untested. The poly-strata decode / prefill figures above and for
   cyber-tiel (82.6 / 1708) were benched with `q4_0`, not since.
 - **Advisor alternative:** gpt-oss-20b 128k-think-high (faster, a different family). Quality
   unmeasured, and it crashed in a benchmark on b10622 (cortex could not parse a reply: "does not
