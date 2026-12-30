@@ -36,10 +36,10 @@ machine-specific skills) stays in the config volume.
 | `agents/coder.md` | subagent | groot-19b-a3b-iq3m-128k-think-coder | makes file changes (code, data, documents) from a complete brief; only the named files |
 | `agents/scout.md` | subagent | groot (same entry) | read-only search; answers with `path:line` evidence |
 | `agents/vision.md` | subagent | gemma-4-12b-q4-64k-vision | reads images for the text-only agents |
-| `agents/advisor.md` | subagent | nail-qwen3.6-35b-a3b-q4-128k-think-coder | checks work and plans against the source documents; verdict `PASS` / `NOT PASSED` / `CAN'T VERIFY` |
-| `agents/reviewer.md` | subagent | nail-qwen3.6-35b-a3b-q4-128k-think-coder | reviews the code changes for defects |
+| `agents/advisor.md` | subagent | nail-qwen3.6-35b-a3b-q4-128k-strata-think-coder | checks work and plans against the source documents; verdict `PASS` / `NOT PASSED` / `CAN'T VERIFY` |
+| `agents/reviewer.md` | subagent | nail-qwen3.6-35b-a3b-q4-128k-strata-think-coder | reviews the code changes for defects |
 | `agents/triage.md` | primary | groot-19b-a3b-iq3m-128k-think-coder | triages issues into ranked work orders and keeps the triage index |
-| `agents/auditor.md` | subagent | cyber-tiel-coder-35b-a3b-q4-128k-think-coder | audits a finished work order: accepted and committed, returned, amended, or needs the user |
+| `agents/auditor.md` | subagent | cyber-tiel-coder-35b-a3b-q4-128k-strata-think-coder | audits a finished work order: accepted and committed, returned, amended, or needs the user |
 | `commands/implement.md` | `/implement <work order, issue or task>` | | the engineer implements it; a work order or issue ends with the auditor |
 | `commands/review.md` | `/review [focus]` | | reviewer on uncommitted changes (else branch vs base) |
 | `commands/verify.md` | `/verify [docs / focus]` | | advisor against the source documents |
@@ -226,7 +226,8 @@ other model.
   use; 2026-11-27). Its hardest job is a complete work order with an exact checklist, which keeps
   the audit mostly mechanical. The audit is one work order in depth, on a model different from the
   builder (inkling) and the checkers (nail-qwen) so it does not share their blind spots:
-  cyber-tiel-coder 128k (37.4 / 1161 t/s; the user's choice, 2026-11-27; its judgement unmeasured).
+  cyber-tiel-coder 128k (on poly-strata: 82.6 / 1708 t/s, 37.4 / 1161 on llama.cpp; the user's choice,
+  2026-11-27; its judgement unmeasured).
 - **The auditor is a subagent the builder calls, and stays independent.** The engineer passes only
   the work order's path; the auditor treats anything else it is told as a claim, reads the record
   and the repository itself and runs the checks itself. Its verdict lives in the work order, not in
@@ -301,8 +302,13 @@ copy it out before reading. The openresty log shows the swaps:
 ### Models
 
 - **The checkers' model is benched, not yet judged.** Advisor and reviewer both run the nail-qwen
-  128k entry, so they may share blind spots: 38 t/s decode, 1258 t/s prefill, CPU-resident (benched
-  on the build before b12785). The advisor ran on the qwen-4 poly-strata entry until 2026-12-29: on
+  128k entry, so they may share blind spots.
+- **Advisor, reviewer and auditor run on poly-strata** (moved 2026-12-29, the owner's choice): the same
+  files and sampling as their llama.cpp `-think-coder` entries, with the MTP drafter. Decode / prefill
+  t/s, base entries, llama.cpp → poly-strata: nail-qwen 38.0 / 1258 → 59.2 / 1898, cyber-tiel 37.4 /
+  1161 → 82.6 / 1708 (llama.cpp records are older and draft nothing). A tool call was checked on each
+  (one request); review and audit quality on this engine is unmeasured. The engine closes long
+  thinking (at 12288 tokens with OpenCode's output limit), which llama.cpp did not. The advisor ran on the qwen-4 poly-strata entry until 2026-12-29: on
   audit reviews it wrote hundreds of thousands of tokens and often hit the engine's thinking limit,
   also at temp 0.6, and one PASS missed a defect the reviewer then found. Try advisor candidates on a
   past review with known findings (give a candidate the state before the review and count the findings

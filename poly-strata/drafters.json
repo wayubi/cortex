@@ -71,5 +71,31 @@
    ],
    "source": "PolyStrata setup, added by hand"
   }
+ },
+ "peculiar-ragdoll/Nail-Qwen3.6-35B-A3B-GGUF-MTP": {
+  "mtp": {
+   "repo": "ggml-org/Qwen3.6-35B-A3B-GGUF",
+   "files": [
+    [
+     "mtp-Qwen3.6-35B-A3B-BF16.gguf",
+     3735545920,
+     "4188485f4b762c3bc2d778c706b11d651b6080fc8f76967db3d3a6716a388a6f"
+    ]
+   ],
+   "source": "Hugging Face search"
+  }
+ },
+ "peculiar-ragdoll/Cyber-Tiel-Coder-35B-A3B-GGUF-MTP": {
+  "mtp": {
+   "repo": "peculiar-ragdoll/Tiel-Coder-35B-A3B-GGUF",
+   "files": [
+    [
+     "mtp-Tiel-Coder-35B-A3B.gguf",
+     1493665664,
+     "93d1937493be941538614911b845e3af2d419b4d6e95273427bb4daf5a1e2e83"
+    ]
+   ],
+   "source": "Hugging Face search"
+  }
  }
 }
