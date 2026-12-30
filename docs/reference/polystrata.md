@@ -128,3 +128,11 @@ then a new question), against the same request sent with `X-Cortex-No-Slot-Cache
 
 One run each. Qwen4's DFlash2 drafter kept working after a restore (65.1 t/s, 65.2 without). A request cancelled while
 generating still saved, and the same prompt after a swap read 1 of 19115 tokens.
+
+**`q4_0` KV cannot be restored for the Qwen 3.6 35B entries** (measured 2026-12-30, pinned engine
+bb3381b). On nail-qwen, a turn after a swap and restore was garbage (repeated phrases, chat markers) in
+6 of 6 tries with `kv = q4_0`, drafter on or off, while the same request without a restore was right.
+With `kv = q8_0` it was right in 4 of 4, and in a 6-turn test at about 80K tokens with a swap before
+each turn, nail and cyber-tiel were right in all 10 restored turns. Not tested: a full 128K context,
+`q4_0` restore on other architectures, and whether a newer engine fixes it. A request without a restore
+works on either format, so a benchmark does not show this: check a restored turn before using `q4_0`.

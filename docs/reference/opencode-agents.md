@@ -308,12 +308,12 @@ copy it out before reading. The openresty log shows the swaps:
   a candidate the state before the review and count the findings it catches), and check by running it
   that a known finding is real. On the evidence so far the qwen-3.6-35B family is mixed as a
   reviewer: nail-qwen reviewed 2/2 right on an easier benchmark but passed a wrong fix on a hard one.
-- **Stability on poly-strata is only partly shown.** In the first agent run on it (2026-12-30) the
-  advisor, reviewer and auditor (cyber-tiel) all failed: a pass without checking, a loop on one
-  command, a tracker update claimed and never made. The cause is not known and a replay of those
-  turns did not reproduce it. Three later reviewer runs through OpenCode on a small diff neither
-  looped nor garbled, and the advisor and reviewer were moved back. The auditor stays on llama.cpp
-  until it has its own test (decode / prefill 82.6 / 1708 on poly-strata, 37.4 / 1161 on llama.cpp).
+- **Nail and cyber-tiel need `kv = q8_0` on poly-strata.** With `q4_0` a restored slot gave garbage
+  (`polystrata.md`), so in the first agent run on them (2026-12-30) the advisor, reviewer and auditor
+  all failed: a pass without checking, a loop on one command, a tracker update claimed and never made.
+  With `q8_0` restored turns are correct. The advisor and reviewer run there; the auditor stays on
+  llama.cpp until it has passed its own test. The poly-strata decode / prefill figures above and for
+  cyber-tiel (82.6 / 1708) were benched with `q4_0`, not since.
 - **Advisor alternative:** gpt-oss-20b 128k-think-high (faster, a different family). Quality
   unmeasured, and it crashed in a benchmark on b10622 (cortex could not parse a reply: "does not
   match the expected peg-native format"); re-test on b12785.
