@@ -301,14 +301,13 @@ copy it out before reading. The openresty log shows the swaps:
 ### Models
 
 - **The reviewer runs qwen-4, the advisor nail-qwen** (poly-strata; 75.1 / 2167 and 59.2 / 1898 t/s
-  decode / prefill, both benched at 128k). Chosen on one past change with two known faults (2026-12-31, one
+  decode / prefill at 128k; qwen-4 at 256k 68.0 / 2192). Chosen on one past change with two known faults (2026-12-31, one
   run each): qwen-4 found both in 42 min and 172K output tokens; nail-qwen found neither in about
   3 min and 9K, with or without the prompt lines that ask for a worked example. qwen-4 ran at temp
   1.0 and nail-qwen at 0.6, so this is a hint, not a ranking. The same review by qwen-4 at
   `reasoning-effort = low` took 3.5 min and 12K tokens and found neither fault (one run). At 256k context the same review, at the default level, took 31 min and
   131K output tokens without compacting (the 128k run compacted twice), found both faults, and loaded
-  with 11.6 of 12 GB VRAM in use (one run; the 256k entry is not benched, and restoring its slot after a
-  swap is untested). As advisor, qwen-4 had been replaced
+  with 11.6 of 12 GB VRAM in use (one run; restoring its slot after a swap is untested). As advisor, qwen-4 had been replaced
   on 2026-12-29: on audit reviews it wrote hundreds of thousands of tokens and often hit the engine's
   thinking limit, also at temp 0.6. Try candidates on a past review with known findings (give a
   candidate the state before the review and count the findings it catches), and check by running it
