@@ -33,7 +33,8 @@ Preset keys (anything else fails the load with a message, rather than being igno
   engine-args            extra engine options, one shell-quoted string
   temp, top-k, top-p, min-p, presence-penalty   sampling defaults (a request's own fields win)
   reasoning              off: no thinking unless a request asks; on: model default
-  reasoning-effort       thinking level of requests that name none, a number (Inkling: 0 to 0.99)
+  reasoning-effort       thinking level of requests that name none: a number (Inkling: 0 to 0.99) or a name
+                         the model takes (Qwen4: low, high, xhigh)
   lookup, window,        the engine flags of those names (tools/strata_bench.py tunes them); each replaces the
   mtp-window             same flag in engine-args
   leviathan              on: --leviathan (drafting that keeps the sampling distribution at temperature > 0)
@@ -305,7 +306,11 @@ class Model:
         if p.get("reasoning", "").lower() == "off":
             cfg["reasoning_effort"] = "none"
         elif p.get("reasoning-effort"):
-            cfg["reasoning_effort"] = float(p["reasoning-effort"])
+            v = p["reasoning-effort"]
+            try:
+                cfg["reasoning_effort"] = float(v)
+            except ValueError:
+                cfg["reasoning_effort"] = v
         # the server's own drafter choice: left on auto it may change these flags or retry without them
         if p.get("drafter"):
             cfg["drafting"] = {"none": "off", "mtp": "mtp"}.get(p["drafter"], "dflash2")   # dflash2: keep --draft-model

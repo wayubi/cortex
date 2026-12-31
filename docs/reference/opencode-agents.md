@@ -37,7 +37,7 @@ machine-specific skills) stays in the config volume.
 | `agents/scout.md` | subagent | groot (same entry) | read-only search; answers with `path:line` evidence |
 | `agents/vision.md` | subagent | gemma-4-12b-q4-64k-vision | reads images for the text-only agents |
 | `agents/advisor.md` | subagent | nail-qwen3.6-35b-a3b-q4-128k-strata-think-coder | checks work and plans against the source documents; verdict `PASS` / `NOT PASSED` / `CAN'T VERIFY` |
-| `agents/reviewer.md` | subagent | nail-qwen3.6-35b-a3b-q4-128k-strata-think-coder | reviews the code changes for defects |
+| `agents/reviewer.md` | subagent | qwen-4-35b-a3b-q4-256k-strata-think | reviews the code changes for defects |
 | `agents/triage.md` | primary | groot-19b-a3b-iq3m-128k-think-coder | triages issues into ranked work orders and keeps the triage index |
 | `agents/auditor.md` | subagent | cyber-tiel-coder-35b-a3b-q4-128k-strata-think-coder | audits a finished work order: accepted and committed, returned, amended, or needs the user |
 | `commands/implement.md` | `/implement <work order, issue or task>` | | the engineer implements it; a work order or issue ends with the auditor |
@@ -150,7 +150,7 @@ other model.
   prompt (measured on mellum: 21 tokens re-processed instead of 19K). One batch per stage means one
   wake-up instead of one per task.
 - **One model per message.** Mixing models in one message swaps between requests. Coder + scout
-  share groot, and advisor + reviewer share nail-qwen; vision and auditor each have their own entry. Two differently
+  share groot; advisor, reviewer, vision and auditor each have their own entry. Two differently
   named models.ini entries swap even with the same weights, so agents that share a model use the
   identical entry name.
 - **The engineer's model differs from every subagent's**; the batching rules assume each
@@ -225,7 +225,7 @@ other model.
   ranking) and needs a fast large-context model: groot (61 / 1453 t/s, on the GPU, proven at tool
   use; 2026-11-27). Its hardest job is a complete work order with an exact checklist, which keeps
   the audit mostly mechanical. The audit is one work order in depth, on a model different from the
-  builder (inkling) and the checkers (nail-qwen) so it does not share their blind spots:
+  builder (inkling) and the checkers (nail-qwen, qwen-4) so it does not share their blind spots:
   cyber-tiel-coder 128k (37.4 / 1161 t/s; the user's choice, 2026-11-27; its judgement unmeasured).
 - **The auditor is a subagent the builder calls, and stays independent.** The engineer passes only
   the work order's path; the auditor treats anything else it is told as a claim, reads the record
@@ -300,14 +300,19 @@ copy it out before reading. The openresty log shows the swaps:
 
 ### Models
 
-- **The checkers' model is benched, not yet judged.** Advisor and reviewer both run the nail-qwen
-  128k poly-strata entry, so they may share blind spots: 59.2 t/s decode, 1898 t/s prefill, against
-  38.0 / 1258 on llama.cpp (base entries). The advisor ran on the qwen-4 poly-strata entry until
-  2026-12-29: on audit reviews it wrote hundreds of thousands of tokens and often hit the engine's
-  thinking limit, also at temp 0.6. Try advisor candidates on a past review with known findings (give
-  a candidate the state before the review and count the findings it catches), and check by running it
-  that a known finding is real. On the evidence so far the qwen-3.6-35B family is mixed as a
-  reviewer: nail-qwen reviewed 2/2 right on an easier benchmark but passed a wrong fix on a hard one.
+- **The reviewer runs qwen-4, the advisor nail-qwen** (poly-strata; 75.1 / 2167 and 59.2 / 1898 t/s
+  decode / prefill, both benched at 128k). Chosen on one past change with two known faults (2026-12-31, one
+  run each): qwen-4 found both in 42 min and 172K output tokens; nail-qwen found neither in about
+  3 min and 9K, with or without the prompt lines that ask for a worked example. qwen-4 ran at temp
+  1.0 and nail-qwen at 0.6, so this is a hint, not a ranking. The same review by qwen-4 at
+  `reasoning-effort = low` took 3.5 min and 12K tokens and found neither fault (one run). At 256k context the same review, at the default level, took 31 min and
+  131K output tokens without compacting (the 128k run compacted twice), found both faults, and loaded
+  with 11.6 of 12 GB VRAM in use (one run; the 256k entry is not benched, and restoring its slot after a
+  swap is untested). As advisor, qwen-4 had been replaced
+  on 2026-12-29: on audit reviews it wrote hundreds of thousands of tokens and often hit the engine's
+  thinking limit, also at temp 0.6. Try candidates on a past review with known findings (give a
+  candidate the state before the review and count the findings it catches), and check by running it
+  that a known finding is real.
 - **Nail and cyber-tiel need `kv = q8_0` on poly-strata.** With `q4_0` a restored slot gave garbage
   (`polystrata.md`), so in the first agent run on them (2026-12-30) the advisor, reviewer and auditor
   all failed: a pass without checking, a loop on one command, a tracker update claimed and never made.

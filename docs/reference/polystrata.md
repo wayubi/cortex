@@ -28,6 +28,8 @@ the tokenizer from the GGUF (PolyStrata's `strata_tokenizer.py`), starts the ser
   after evicting it, 80-83 cached). `model-cache` copies the table with the model once
   the model is loaded often enough; read it first (`cat <file> >/dev/null`) before benchmarking.
 - `reasoning = off` becomes `reasoning_effort: none`. A request's own `reasoning_effort` wins.
+- `reasoning-effort` takes a number (Inkling) or a level name. Qwen4 takes `low`, `high` (its default) and
+  `xhigh`; the engine reads `medium` as `high`.
 - The server ignores `ignore_eos` and `cache_prompt`; a unique tag at the start of a prompt avoids cache reuse.
 - No `/v1/completions`, `/tokenize` or `/detokenize`.
 
